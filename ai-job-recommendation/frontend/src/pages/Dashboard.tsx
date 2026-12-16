@@ -24,7 +24,9 @@ import {
   ClockCircleOutlined,
   ExclamationCircleOutlined,
   CheckCircleFilled,
+  LogoutOutlined,
 } from '@ant-design/icons'
+import { toast } from 'sonner'
 import {
   BarChart,
   Bar,
@@ -38,6 +40,7 @@ import { get } from '../services/api'
 import { useAuth } from '../contexts/AuthContext'
 import { JobCard } from '../components/JobCard'
 import { Skeleton, ErrorState } from '../components/UI'
+import { AnimatedStatistic, AnimatedProgress, AnimatedNumber } from '../components/AnimatedNumber'
 import type { Dashboard as DashboardType } from '../types'
 
 const { Title, Text, Paragraph } = Typography
@@ -51,8 +54,18 @@ const STATUS_COLORS: Record<string, string> = {
 }
 
 export function Dashboard() {
-  const { profile } = useAuth()
+  const { profile, logout } = useAuth()
   const navigate = useNavigate()
+
+  const handleLogout = async () => {
+    try {
+      await logout()
+      toast.success('Signed out successfully')
+      navigate('/')
+    } catch {
+      toast.error('Failed to log out')
+    }
+  }
 
   const { data, isLoading, isError, error, refetch } = useQuery<DashboardType>({
     queryKey: ['/users/me/dashboard'],
@@ -90,6 +103,36 @@ export function Dashboard() {
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 28, maxWidth: 1200, margin: '0 auto' }}>
+      {/* Authenticated Dashboard Header Bar with Logout Option */}
+      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 12, paddingBottom: 4 }}>
+        <div>
+          <Title level={4} style={{ margin: 0, fontWeight: 700, color: '#0f172a', fontSize: 20 }}>
+            Student Dashboard
+          </Title>
+          <Text type="secondary" style={{ fontSize: 13 }}>
+            Welcome to your personalized AI career intelligence portal
+          </Text>
+        </div>
+        <Space size={10}>
+          <Button
+            onClick={() => navigate('/profile')}
+            icon={<UserOutlined />}
+            style={{ borderRadius: 8, fontWeight: 600 }}
+          >
+            My Profile
+          </Button>
+          <Button
+            danger
+            type="primary"
+            icon={<LogoutOutlined />}
+            onClick={handleLogout}
+            style={{ borderRadius: 8, fontWeight: 600 }}
+          >
+            Logout
+          </Button>
+        </Space>
+      </div>
+
       {/* Welcome Institutional Banner */}
       <Card
         style={{
@@ -99,7 +142,7 @@ export function Dashboard() {
           boxShadow: '0 10px 25px -5px rgba(37,99,235,0.2)',
           color: '#ffffff',
         }}
-        bodyStyle={{ padding: 28 }}
+        styles={{ body: { padding: 28 } }}
       >
         <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', gap: 24 }}>
           <div style={{ maxWidth: 650, display: 'flex', alignItems: 'flex-start', gap: 18 }}>
@@ -116,7 +159,7 @@ export function Dashboard() {
               }}
             >
               <img
-                src="/ksrct_logo.png"
+                src="/ksrct_logo.webp"
                 alt="K.S. Rangasamy College of Technology"
                 style={{
                   height: 44,
@@ -144,20 +187,21 @@ export function Dashboard() {
             </div>
           </div>
 
-          {/* Profile Completion Circular Gauge */}
-          <div
-            style={{
-              background: 'rgba(255, 255, 255, 0.12)',
-              backdropFilter: 'blur(12px)',
-              padding: '16px 20px',
-              borderRadius: 16,
-              border: '1px solid rgba(255, 255, 255, 0.2)',
-              display: 'flex',
-              alignItems: 'center',
-              gap: 16,
-            }}
-          >
-            <Progress
+          {/* Profile Completion Circular Gauge & Actions */}
+          <div style={{ display: 'flex', alignItems: 'center', gap: 12, flexWrap: 'wrap' }}>
+            <div
+              style={{
+                background: 'rgba(255, 255, 255, 0.12)',
+                backdropFilter: 'blur(12px)',
+                padding: '16px 20px',
+                borderRadius: 16,
+                border: '1px solid rgba(255, 255, 255, 0.2)',
+                display: 'flex',
+                alignItems: 'center',
+                gap: 16,
+              }}
+            >
+            <AnimatedProgress
               type="circle"
               percent={completion}
               size={64}
@@ -175,8 +219,26 @@ export function Dashboard() {
               </Link>
             </div>
           </div>
+
+          <Button
+            onClick={handleLogout}
+            icon={<LogoutOutlined />}
+            style={{
+              background: 'rgba(255, 255, 255, 0.16)',
+              border: '1px solid rgba(255, 255, 255, 0.3)',
+              color: '#ffffff',
+              borderRadius: 12,
+              fontWeight: 600,
+              height: 40,
+              padding: '0 16px',
+              backdropFilter: 'blur(12px)',
+            }}
+          >
+            Logout
+          </Button>
         </div>
-      </Card>
+      </div>
+    </Card>
 
       {/* Metric Summary Cards */}
       <Row gutter={[16, 16]}>
@@ -185,7 +247,7 @@ export function Dashboard() {
             hoverable
             onClick={() => navigate('/recommendations')}
             style={{ borderRadius: 16, border: '1px solid #e2e8f0', background: '#ffffff', cursor: 'pointer' }}
-            bodyStyle={{ padding: 20 }}
+            styles={{ body: { padding: 20 } }}
           >
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 12 }}>
               <Text type="secondary" style={{ fontSize: 11, fontWeight: 700, textTransform: 'uppercase' }}>
@@ -195,7 +257,7 @@ export function Dashboard() {
                 <ThunderboltFilled style={{ fontSize: 18 }} />
               </div>
             </div>
-            <Statistic value={data.matching_jobs} valueStyle={{ fontSize: 32, fontWeight: 800, color: '#0f172a' }} />
+            <AnimatedStatistic value={data.matching_jobs} delay={0} valueStyle={{ fontSize: 32, fontWeight: 800, color: '#0f172a' }} />
             <div style={{ fontSize: 12, fontWeight: 600, color: '#2563eb', marginTop: 8, display: 'flex', alignItems: 'center', gap: 4 }}>
               View AI Matches <ArrowRightOutlined style={{ fontSize: 10 }} />
             </div>
@@ -207,7 +269,7 @@ export function Dashboard() {
             hoverable
             onClick={() => navigate('/saved')}
             style={{ borderRadius: 16, border: '1px solid #e2e8f0', background: '#ffffff', cursor: 'pointer' }}
-            bodyStyle={{ padding: 20 }}
+            styles={{ body: { padding: 20 } }}
           >
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 12 }}>
               <Text type="secondary" style={{ fontSize: 11, fontWeight: 700, textTransform: 'uppercase' }}>
@@ -217,7 +279,7 @@ export function Dashboard() {
                 <BookOutlined style={{ fontSize: 18 }} />
               </div>
             </div>
-            <Statistic value={data.saved_jobs} valueStyle={{ fontSize: 32, fontWeight: 800, color: '#0f172a' }} />
+            <AnimatedStatistic value={data.saved_jobs} delay={80} valueStyle={{ fontSize: 32, fontWeight: 800, color: '#0f172a' }} />
             <div style={{ fontSize: 12, fontWeight: 600, color: '#4f46e5', marginTop: 8, display: 'flex', alignItems: 'center', gap: 4 }}>
               Bookmarked positions <ArrowRightOutlined style={{ fontSize: 10 }} />
             </div>
@@ -229,7 +291,7 @@ export function Dashboard() {
             hoverable
             onClick={() => navigate('/applications')}
             style={{ borderRadius: 16, border: '1px solid #e2e8f0', background: '#ffffff', cursor: 'pointer' }}
-            bodyStyle={{ padding: 20 }}
+            styles={{ body: { padding: 20 } }}
           >
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 12 }}>
               <Text type="secondary" style={{ fontSize: 11, fontWeight: 700, textTransform: 'uppercase' }}>
@@ -239,7 +301,7 @@ export function Dashboard() {
                 <CheckCircleOutlined style={{ fontSize: 18 }} />
               </div>
             </div>
-            <Statistic value={data.applications} valueStyle={{ fontSize: 32, fontWeight: 800, color: '#0f172a' }} />
+            <AnimatedStatistic value={data.applications} delay={160} valueStyle={{ fontSize: 32, fontWeight: 800, color: '#0f172a' }} />
             <div style={{ fontSize: 12, fontWeight: 600, color: '#0d9488', marginTop: 8, display: 'flex', alignItems: 'center', gap: 4 }}>
               Track Pipeline <ArrowRightOutlined style={{ fontSize: 10 }} />
             </div>
@@ -251,7 +313,7 @@ export function Dashboard() {
             hoverable
             onClick={() => navigate('/resume')}
             style={{ borderRadius: 16, border: '1px solid #e2e8f0', background: '#ffffff', cursor: 'pointer' }}
-            bodyStyle={{ padding: 20 }}
+            styles={{ body: { padding: 20 } }}
           >
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 12 }}>
               <Text type="secondary" style={{ fontSize: 11, fontWeight: 700, textTransform: 'uppercase' }}>
@@ -289,7 +351,7 @@ export function Dashboard() {
         <Col xs={24} lg={16}>
           <Card
             style={{ borderRadius: 16, border: '1px solid #e2e8f0', background: '#ffffff', height: '100%' }}
-            bodyStyle={{ padding: 24 }}
+            styles={{ body: { padding: 24 } }}
           >
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 20, borderBottom: '1px solid #f1f5f9', paddingBottom: 12 }}>
               <div>
@@ -337,7 +399,7 @@ export function Dashboard() {
         <Col xs={24} lg={8}>
           <Card
             style={{ borderRadius: 16, border: '1px solid #e2e8f0', background: '#ffffff', height: '100%', display: 'flex', flexDirection: 'column' }}
-            bodyStyle={{ padding: 24, display: 'flex', flexDirection: 'column', height: '100%' }}
+            styles={{ body: { padding: 24, display: 'flex', flexDirection: 'column', height: '100%' } }}
           >
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 12, borderBottom: '1px solid #f1f5f9', paddingBottom: 12 }}>
               <div>
@@ -346,7 +408,7 @@ export function Dashboard() {
                 </Title>
               </div>
               <Tag color="blue" style={{ borderRadius: 10, fontWeight: 600 }}>
-                {uniqueSkills.length} Total
+                <AnimatedNumber value={uniqueSkills.length} delay={240} /> Total
               </Tag>
             </div>
             <Text type="secondary" style={{ fontSize: 12, marginBottom: 16, display: 'block' }}>

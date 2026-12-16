@@ -27,7 +27,7 @@ def clean_jobs(jobs: list[Job]) -> list[Job]:
     unique = {}
     for job in jobs:
         values = job.model_dump()
-        for field in ("title", "company", "location", "description", "experience", "salary", "job_type"):
+        for field in ("title", "company", "location", "description", "experience", "salary", "job_type", "employment_type"):
             values[field] = clean_text(values[field])
         # Preserve acronyms and proper names; normalize spacing rather than guessing casing.
         values["application_url"] = valid_url(job.application_url, job.source)

@@ -84,6 +84,18 @@ class Repository:
         response = self.request('HEAD', '/rest/v1/' + table, params={'select': 'id'}, headers={'Prefer': 'count=exact'})
         return int(response.headers['content-range'].split('/')[-1])
 
+    def claim_scrape_source(self, source_id):
+        if not self.is_supabase:
+            source = self._local.claim_scrape_source(source_id)
+            if source is None:
+                raise HTTPException(409, 'Source disabled, unpermitted, blocked, or still in cooldown')
+            return source
+        return self.request(
+            'POST',
+            '/rest/v1/rpc/claim_scrape_source',
+            payload={'source_key': source_id},
+        ).json()
+
     def upload(self, path, data, mime):
         if not self.is_supabase:
             return self._local.upload(path, data, mime)

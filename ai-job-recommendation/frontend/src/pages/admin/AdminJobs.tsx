@@ -77,6 +77,7 @@ export function AdminJobs() {
       department: values.department || null,
       description: values.description || null,
       skills: values.skills ? values.skills.split(',').map((skill) => skill.trim()).filter(Boolean) : [],
+      job_type: 'Full-time',
       is_demo: false,
     }),
     onSuccess: async () => {

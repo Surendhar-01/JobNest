@@ -1,4 +1,5 @@
 import json
+import logging
 import os
 from collections import Counter
 from datetime import datetime, timezone
@@ -7,20 +8,39 @@ from uuid import UUID, uuid4, uuid5, NAMESPACE_URL
 from urllib.parse import urlsplit, urlunsplit
 from fastapi import APIRouter, BackgroundTasks, Depends, File, HTTPException, Query, UploadFile
 from pydantic import BaseModel, EmailStr, Field
+from fastapi.responses import JSONResponse
 
 from app.core import settings
 from app.core.auth import Identity, current_user, admin_user
 from app.database.repository import Repository
 from app.database.sqlite_store import (
-    get_connection, hash_pw, create_jwt_token, verify_jwt_token
+    DEMO_EMAILS, get_connection, hash_pw, verify_pw, password_needs_rehash,
+    create_jwt_token, verify_jwt_token, local_auth_ready
 )
 from app.schemas.payloads import (
     ProfileUpdate, JobReference, ApplicationCreate, ApplicationUpdate,
-    ResumeReference, ResumeReview, SourceUpdate, SourceSettingsUpdate, JobImport, ScrapeRequest, UserManage
+    ResumeReference, ResumeReview, SourceUpdate, SourceSettingsUpdate, JobImport, ScrapeRequest, UserManage,
+    ChatRequest, JobWebSearchRequest, JobSearchRequest, ChatConversationCreate, ChatMessageCreate,
+    SkillGapRequest, ResumeImproveRequest
 )
-from app.services.jobs import jobs_all, find_job, filter_rows, paginate
+from app.services.jobs import jobs_all, find_job, filter_rows, paginate, is_full_time
 from app.services.resumes import upload_resume, analyze_resume, latest_resume
 from app.services.collection import claim_collection, collect_claimed
+from app.services.groq_service import (
+    GroqServiceError,
+    ask_ai_with_sources,
+    explain_recommendation_with_groq,
+    search_jobs_with_web_search,
+)
+from app.services.chatbot_service import (
+    create_conversation as chat_create_conversation,
+    delete_conversation as chat_delete_conversation,
+    get_conversation as chat_get_conversation,
+    list_conversations as chat_list_conversations,
+    send_message as chat_send_message,
+)
+from app.services.skill_gap_service import analyze_skill_gap, list_skill_gap_analyses
+from app.services.resume_improvement_service import generate_resume_improvements
 from app.ai.matching import rank_jobs
 
 router = APIRouter(prefix='/api')
@@ -57,17 +77,14 @@ def own(user, **filters):
 
 def joined_jobs(rows):
     jobs = {str(j['id']): j for j in jobs_all()}
-    return [{**row, 'job': jobs.get(str(row['job_id']))} for row in rows]
+    return [{**row, 'job': jobs[str(row['job_id'])]} for row in rows if str(row['job_id']) in jobs]
 
 def audit(user, action, details=None):
-    try:
-        Repository(privileged=True).write('admin_activity_logs', {
-            'admin_id': user.id,
-            'action': action,
-            'details': details or {}
-        })
-    except Exception:
-        pass
+    Repository(privileged=True).write('admin_activity_logs', {
+        'admin_id': user.id,
+        'action': action,
+        'details': details or {}
+    })
 
 def safe_source_url(value):
     try:
@@ -109,7 +126,12 @@ def health():
         'supabase_configured': settings.configured(),
         'practice_preview': not settings.configured() and settings.PREVIEW,
         'service_key_configured': bool(settings.SERVICE_KEY),
-        'semantic_model': settings.MODEL
+        'semantic_model': settings.MODEL,
+        'groq_configured': bool(settings.GROQ_API_KEY),
+        'groq_model': settings.GROQ_MODEL,
+        'employment_policy': 'FULL_TIME_ONLY',
+        'demo_login_enabled': settings.DEMO_LOGIN_ENABLED,
+        'local_auth_configured': local_auth_ready(),
     }
 
 # ── Dual Authentication Endpoints ──
@@ -142,16 +164,6 @@ def auth_signup(payload: SignUpRequest):
 
             token = res.session.access_token if res.session else None
             user_id = res.user.id
-            if not token:
-                try:
-                    login_res = client.auth.sign_in_with_password({
-                        'email': payload.email,
-                        'password': payload.password
-                    })
-                    token = login_res.session.access_token
-                    user_id = login_res.user.id
-                except Exception:
-                    pass
 
             profile = {
                 'id': user_id,
@@ -169,14 +181,24 @@ def auth_signup(payload: SignUpRequest):
                 if profiles:
                     profile = profiles[0]
 
-            return {'token': token or '', 'user': profile}
+            if not token:
+                return JSONResponse(
+                    status_code=202,
+                    content={'requires_email_confirmation': True, 'user': profile},
+                )
+            return {'token': token, 'user': profile}
         except HTTPException:
             raise
         except Exception as e:
             if 'already registered' in str(e).lower() or 'already exists' in str(e).lower():
                 raise HTTPException(409, 'An account with this email address already exists')
-            raise HTTPException(400, f'Registration failed: {e}')
+            logging.exception('Supabase signup failed')
+            raise HTTPException(400, 'Registration failed; check your details and try again')
 
+    if not local_auth_ready():
+        raise HTTPException(503, 'Local authentication is not configured; set JWT_SECRET to at least 32 characters')
+    if payload.email.casefold() in DEMO_EMAILS:
+        raise HTTPException(409, 'This email address is reserved for optional demo accounts')
     conn = get_connection()
     cur = conn.cursor()
     cur.execute("SELECT id FROM auth_users WHERE email = ?", (payload.email,))
@@ -204,6 +226,9 @@ def auth_signup(payload: SignUpRequest):
 
 @router.post('/auth/login')
 def auth_login(payload: LoginRequest):
+    if not settings.DEMO_LOGIN_ENABLED and payload.email.casefold() in DEMO_EMAILS:
+        raise HTTPException(401, 'Invalid email or password')
+
     if settings.configured():
         from app.database.repository import auth_client
         client = auth_client()
@@ -225,14 +250,21 @@ def auth_login(payload: LoginRequest):
         except Exception:
             raise HTTPException(401, 'Invalid email or password')
 
+    if not local_auth_ready():
+        raise HTTPException(503, 'Local authentication is not configured; set JWT_SECRET to at least 32 characters')
     conn = get_connection()
     cur = conn.cursor()
     cur.execute("SELECT id, role, password_hash FROM auth_users WHERE email = ?", (payload.email,))
     row = cur.fetchone()
-    conn.close()
 
-    if not row or row['password_hash'] != hash_pw(payload.password):
+    if not row or not verify_pw(payload.password, row['password_hash']):
+        conn.close()
         raise HTTPException(401, 'Invalid email or password')
+
+    if password_needs_rehash(row['password_hash']):
+        cur.execute("UPDATE auth_users SET password_hash = ? WHERE id = ?", (hash_pw(payload.password), row['id']))
+        conn.commit()
+    conn.close()
 
     user_id = row['id']
     role = row['role']
@@ -246,6 +278,9 @@ def auth_login(payload: LoginRequest):
 
 @router.post('/auth/demo-login')
 def auth_demo_login(payload: DemoLoginRequest):
+    if not settings.DEMO_LOGIN_ENABLED:
+        raise HTTPException(403, 'Demo login is disabled')
+
     demo_email = 'admin@pathfinder.io' if payload.role == 'admin' else 'alex.student@pathfinder.io'
     demo_pass = 'DemoPassword123!'
 
@@ -276,6 +311,8 @@ def auth_demo_login(payload: DemoLoginRequest):
                 raise
             raise HTTPException(401, f"Supabase demo authentication failed: {e}")
 
+    if not local_auth_ready():
+        raise HTTPException(503, 'Local authentication is not configured; set JWT_SECRET to at least 32 characters')
     conn = get_connection()
     cur = conn.cursor()
     cur.execute("SELECT id, role FROM auth_users WHERE email = ?", (demo_email,))
@@ -294,7 +331,7 @@ def auth_demo_login(payload: DemoLoginRequest):
 
 @router.post('/auth/forgot-password')
 def auth_forgot_password(payload: ForgotPasswordRequest):
-    return {'success': True, 'message': f"Password reset instructions sent to {payload.email}"}
+    raise HTTPException(503, 'Password recovery email is not configured for local authentication')
 
 # ── User Profile ──
 @router.get('/users/me')
@@ -320,8 +357,8 @@ def update_profile(payload: ProfileUpdate, user: User):
 def user_skills(user: User):
     return {'items': Repository(user.token).all('user_skills', own(user))}
 
-from app.services.jobs import jobs_all, find_job, filter_rows, paginate, refresh_live_jobs
-from app.services.live_scraper import check_recruitment_portals_status
+from app.services.jobs import jobs_all, find_job, filter_rows, paginate, matches_department, is_full_time, invalidate_jobs_cache
+from app.services.live_scraper import CANONICAL_DEPARTMENTS
 
 # ── Job Listings & Search ──
 @router.get('/jobs')
@@ -334,38 +371,80 @@ def list_jobs(
     page: int = Query(1, ge=1), page_size: int = Query(12, ge=1, le=100)
 ):
     rows = filter_rows(jobs_all(), q, title, company, location, skills, department, experience, job_type, work_mode, salary_min, source, sort)
-    return {**paginate(rows, page, page_size), 'data_mode': 'live_recruitment_scraping'}
-
-@router.post('/jobs/refresh')
-def refresh_jobs_endpoint():
-    jobs = refresh_live_jobs(limit_total=100)
-    return {
-        'status': 'success',
-        'message': f'Successfully refreshed {len(jobs)} live jobs from recruitment portals',
-        'count': len(jobs)
-    }
+    return {**paginate(rows, page, page_size), 'data_mode': 'approved_source_collection'}
 
 @router.get('/scraping/sources-status')
 def scraping_sources_status():
-    return {'items': check_recruitment_portals_status()}
+    sources = Repository(privileged=True).all(
+        'scraping_sources',
+        order='name.asc',
+        select='name,adapter,enabled,permitted,access_denied,last_success'
+    )
+    items = []
+    for source in sources:
+        if source.get('adapter') != 'json_api':
+            continue
+        enabled = bool(source.get('enabled')) and bool(source.get('permitted')) and not bool(source.get('access_denied'))
+        items.append({
+            'platform': source['name'],
+            'status': 'Enabled and permitted' if enabled else 'Not enabled or permission pending',
+            'method': 'Admin-configured JSON API',
+            'real_jobs_collected': enabled,
+            'notes': (
+                'Collection is enabled for this administrator-approved source.'
+                if enabled else
+                'An administrator must enable the source and confirm permission before collection.'
+            ),
+        })
+    return {'items': items}
 
 @router.get('/jobs/filters')
 def filters():
     jobs = jobs_all()
     return {
-        field: sorted({str(j[field]) for j in jobs if j.get(field)})
-        for field in ('location', 'company', 'department', 'job_type', 'work_mode', 'source')
+        'location': sorted({str(j['location']) for j in jobs if j.get('location')}),
+        'company': sorted({str(j['company']) for j in jobs if j.get('company')}),
+        'department': CANONICAL_DEPARTMENTS,
+        'job_type': ['Full-time'],
+        'work_mode': sorted({str(j['work_mode']) for j in jobs if j.get('work_mode')}),
+        'source': sorted({str(j['source']) for j in jobs if j.get('source')}),
     }
 
 @router.get('/jobs/stats')
 def stats():
     jobs = jobs_all()
+    dept_counts = Counter(j.get('department') for j in jobs if j.get('department'))
+    for d in CANONICAL_DEPARTMENTS:
+        dept_counts.setdefault(d, 0)
     return {
         'total': len(jobs),
         'practice_jobs': 0,
         'sources': dict(Counter(j['source'] for j in jobs if j.get('source'))),
-        'departments': dict(Counter(j.get('department') or 'Not specified' for j in jobs))
+        'departments': dict(dept_counts)
     }
+
+@router.post('/jobs/search')
+def search_jobs_post(payload: JobSearchRequest):
+    sort_key = 'date' if payload.sort == 'salary' else payload.sort
+    rows = filter_rows(
+        jobs_all(),
+        payload.q,
+        payload.title,
+        payload.company,
+        payload.location,
+        payload.skills,
+        payload.department,
+        payload.experience,
+        'Full-time',
+        payload.work_mode,
+        payload.salary_min,
+        payload.source,
+        sort_key,
+    )
+    if payload.sort == 'salary':
+        rows.sort(key=lambda j: (j.get('salary_max') or j.get('salary_min') or 0), reverse=True)
+    return {**paginate(rows, payload.page, payload.page_size), 'data_mode': 'full_time_only'}
+
 
 @router.get('/jobs/{job_id}')
 def detail(job_id: str):
@@ -417,6 +496,7 @@ def apply(payload: ApplicationCreate, user: User):
     return res[0] if res else {'success': True}
 
 @router.patch('/applications/{application_id}')
+@router.put('/applications/{application_id}')
 def update_application(application_id: str, payload: ApplicationUpdate, user: User):
     repo = Repository(user.token)
     filters = own(user, id='eq.' + str(application_id))
@@ -431,6 +511,7 @@ def update_application(application_id: str, payload: ApplicationUpdate, user: Us
 
 # ── Resume Upload & NLP Analysis ──
 @router.post('/resumes/upload', status_code=201)
+@router.post('/resume/upload', status_code=201)
 async def upload(user: User, file: UploadFile = File(...)):
     from starlette.concurrency import run_in_threadpool
     data = await file.read(settings.MAX_UPLOAD + 1)
@@ -438,27 +519,78 @@ async def upload(user: User, file: UploadFile = File(...)):
     return await run_in_threadpool(upload_resume, user, data, file.filename or '')
 
 @router.get('/resumes/me')
+@router.get('/resume')
 def resumes(user: User):
     return {'items': Repository(user.token).all('resumes', own(user), 'created_at.desc')}
 
 @router.post('/resumes/analyze')
+@router.post('/resume/analyze')
 def analyze(payload: ResumeReference, user: User):
     return analyze_resume(user, payload.resume_id)
 
 @router.get('/resumes/analysis')
+@router.get('/resume/analysis')
 def analysis(user: User):
     row = latest_resume(user)
     return {k: v for k, v in row.items() if k not in ('extracted_text', 'storage_path', 'sha256')}
 
 @router.put('/resumes/analysis')
+@router.put('/resume/profile')
 def review(payload: ResumeReview, user: User):
     row = latest_resume(user, payload.resume_id)
     changes = payload.model_dump(mode='json', exclude={'resume_id'})
+    if not changes.get('professional_summary') and changes.get('summary'):
+        changes['professional_summary'] = changes['summary']
+    elif changes.get('professional_summary') and not changes.get('summary'):
+        changes['summary'] = changes['professional_summary']
     changes['provenance'] = 'User-reviewed and verified candidate details'
     repo = Repository(user.token)
     result = repo.update('resumes', {'analysis': {**(row.get('analysis') or {}), **changes}, 'reviewed': True}, own(user, id='eq.' + row['id']))
+
+    # Sync approved skills & profile metadata back to profiles and user_skills
+    profile_patch: dict = {}
+    if changes.get('full_name') and changes['full_name'] != 'Not provided':
+        profile_patch['full_name'] = changes['full_name'][:120]
+    if changes.get('department') and changes['department'] != 'Not provided':
+        profile_patch['department'] = changes['department'][:100]
+    if changes.get('degree') and changes['degree'] != 'Not provided':
+        profile_patch['degree'] = changes['degree'][:120]
+    if changes.get('college') and changes['college'] != 'Not provided':
+        profile_patch['college'] = changes['college'][:200]
+    if changes.get('technical_skills'):
+        profile_patch['technical_skills'] = changes['technical_skills'][:100]
+    if changes.get('soft_skills'):
+        profile_patch['soft_skills'] = changes['soft_skills'][:100]
+    if changes.get('projects'):
+        profile_patch['projects'] = changes['projects'][:100]
+    if changes.get('certifications'):
+        profile_patch['certifications'] = changes['certifications'][:100]
+    if profile_patch:
+        repo.update('profiles', profile_patch, {'id': 'eq.' + user.id})
+
+    tech_list = changes.get('technical_skills') or []
+    soft_list = changes.get('soft_skills') or []
+    if tech_list or soft_list:
+        repo.delete('user_skills', own(user))
+        skill_rows = [
+            {'user_id': user.id, 'skill': s.strip(), 'category': category}
+            for category, skills in [('technical', tech_list), ('soft', soft_list)]
+            for s in skills if isinstance(s, str) and s.strip()
+        ]
+        if skill_rows:
+            repo.write('user_skills', skill_rows, conflict='user_id,skill')
+
     repo.delete('recommendations', own(user))
     return result[0] if result else row
+
+
+@router.post('/resume/improve')
+def resume_improve(payload: ResumeImproveRequest, user: User):
+    return generate_resume_improvements(
+        user,
+        resume_id=str(payload.resume_id) if payload.resume_id else None,
+        target_role=payload.target_role,
+    )
 
 # ── AI Recommendations ──
 @router.get('/recommendations')
@@ -481,11 +613,105 @@ def generate(user: User):
     return {'total': len(matches), 'items': matches[:12]}
 
 @router.get('/recommendations/{job_id}/explanation')
-def explanation(job_id: str, user: User):
-    rows = Repository(user.token).select('recommendations', own(user, job_id='eq.' + str(job_id)), limit=1)
+@router.get('/recommendations/{job_id}')
+def explanation(job_id: str, user: User, explain: bool = Query(False)):
+    repo = Repository(user.token)
+    rows = repo.select('recommendations', own(user, job_id='eq.' + str(job_id)), limit=1)
     if not rows:
         raise HTTPException(404, 'Generate recommendations first to view an explanation')
-    return rows[0]
+    rec = rows[0]
+    job = find_job(job_id)
+    result = {**rec, 'job': job}
+    if explain:
+        resume_rows = repo.select('resumes', own(user, status='eq.analyzed'), 'updated_at.desc', 1)
+        analysis_data = resume_rows[0].get('analysis') or {} if resume_rows else {}
+        try:
+            ai_summary = explain_recommendation_with_groq(user.profile, analysis_data, job, {
+                'score': rec.get('score'),
+                **(rec.get('explanation') or {}),
+            })
+            result['ai_explanation'] = ai_summary
+        except GroqServiceError as exc:
+            raise HTTPException(exc.status_code, str(exc))
+    return result
+
+# ── AI Career Assistant & Web Discovery (Groq) ──
+@router.post('/ai/chat')
+def ai_chat(payload: ChatRequest, user: User):
+    text = payload.message.strip()
+    if not text:
+        raise HTTPException(422, 'Message cannot be empty')
+    try:
+        return ask_ai_with_sources(text, use_web_search=payload.use_web_search)
+    except GroqServiceError as exc:
+        raise HTTPException(exc.status_code, str(exc))
+    except Exception:
+        logging.exception('Groq AI assistant request failed')
+        raise HTTPException(502, 'AI assistant is temporarily unavailable; please try again')
+
+
+@router.post('/ai/jobs/search')
+def ai_job_web_search(payload: JobWebSearchRequest, user: User):
+    query = payload.query.strip()
+    if not query:
+        raise HTTPException(422, 'Search query cannot be empty')
+    try:
+        return search_jobs_with_web_search(query, save=payload.save, verify_links=payload.verify_links)
+    except GroqServiceError as exc:
+        raise HTTPException(exc.status_code, str(exc))
+    except Exception:
+        logging.exception('Groq AI web job search failed')
+        raise HTTPException(502, 'AI job discovery is temporarily unavailable; please try again')
+
+
+# ── Multi-Turn Career Chatbot Conversations ──
+@router.post('/chat/conversation', status_code=201)
+def create_chat_conversation(payload: ChatConversationCreate, user: User):
+    return chat_create_conversation(user, title=payload.title)
+
+
+@router.get('/chat/conversations')
+def list_chat_conversations(user: User):
+    return {'items': chat_list_conversations(user)}
+
+
+@router.get('/chat/conversations/{conversation_id}')
+def get_chat_conversation(conversation_id: str, user: User):
+    return chat_get_conversation(user, conversation_id)
+
+
+@router.delete('/chat/conversations/{conversation_id}')
+def delete_chat_conversation(conversation_id: str, user: User):
+    chat_delete_conversation(user, conversation_id)
+    return {'success': True}
+
+
+@router.post('/chat/message')
+def post_chat_message(payload: ChatMessageCreate, user: User):
+    try:
+        return chat_send_message(
+            user,
+            payload.message,
+            conversation_id=str(payload.conversation_id) if payload.conversation_id else None,
+            use_web_search=payload.use_web_search,
+        )
+    except GroqServiceError as exc:
+        raise HTTPException(exc.status_code, str(exc))
+
+
+# ── AI Skill Gap Analysis ──
+@router.post('/skills/analyze', status_code=201)
+def run_skill_gap_analysis(payload: SkillGapRequest, user: User):
+    return analyze_skill_gap(
+        user,
+        job_id=str(payload.job_id) if payload.job_id else None,
+        target_role=payload.target_role,
+    )
+
+
+@router.get('/skills/gap-analysis')
+def get_skill_gap_analyses(user: User):
+    return {'items': list_skill_gap_analyses(user)}
 
 # ── Student Dashboard Endpoint ──
 @router.get('/users/me/dashboard')
@@ -511,7 +737,7 @@ def dashboard(user: User):
         'application_statuses': dict(Counter(a['status'] for a in app_items)),
         'recommendations': joined_jobs(recommended_items[:4]),
         'recent_jobs': sorted(all_jobs, key=lambda j: j.get('collected_at') or '', reverse=True)[:4],
-        'department_jobs': [j for j in all_jobs if dept and j.get('department') == dept][:4]
+        'department_jobs': [j for j in all_jobs if dept and matches_department(j, dept)][:4]
     }
 
 # ── Admin Dashboard & Scraping Controls ──
@@ -706,12 +932,14 @@ def admin_jobs(
     source: str | None = Query(None, max_length=500)
 ):
     repo = Repository(privileged=True)
-    rows = repo.all('jobs', order='collected_at.desc')
+    rows = [r for r in repo.all('jobs', order='collected_at.desc') if is_full_time(r)]
     if q:
         search = q.casefold()
         rows = [row for row in rows if search in str(row.get('title') or '').casefold()
                 or search in str(row.get('company') or '').casefold()]
-    for field, value in (('department', department), ('location', location), ('job_type', job_type)):
+    if department:
+        rows = [row for row in rows if matches_department(row, department)]
+    for field, value in (('location', location), ('job_type', job_type)):
         if value:
             if value.casefold() == 'not specified':
                 rows = [row for row in rows if not row.get(field)]
@@ -764,12 +992,17 @@ def admin_audit_logs(
 def import_job(payload: JobImport, user: Admin):
     repo = Repository(privileged=True)
     row = payload.model_dump(mode='json')
+    if not is_full_time(row):
+        raise HTTPException(422, 'Only explicit Full-time job openings are permitted on this platform')
     identity = payload.source_job_id or str(payload.application_url)
     row.update(
         id=str(uuid5(NAMESPACE_URL, str(payload.source) + '#' + identity)),
+        job_type='Full-time',
+        employment_type='FULL_TIME',
         collected_at=datetime.now(timezone.utc).isoformat()
     )
     result = repo.write('jobs', row, conflict='id')[0]
+    invalidate_jobs_cache()
     audit(user, 'import_job', {'job_id': result['id']})
     return result
 
@@ -778,5 +1011,6 @@ def manage_job(job_id: str, active: bool, user: Admin):
     rows = Repository(privileged=True).update('jobs', {'is_active': active}, {'id': 'eq.' + str(job_id)})
     if not rows:
         raise HTTPException(404, 'Job not found')
+    invalidate_jobs_cache()
     audit(user, 'set_job_active', {'job_id': str(job_id), 'active': active})
     return rows[0]

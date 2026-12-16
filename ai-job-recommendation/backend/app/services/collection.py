@@ -10,19 +10,11 @@ from app.scrapers.practice_scraper import PracticeScraper
 from app.scrapers.approved_api import ApprovedJSONAPI
 from app.scrapers.base_scraper import AccessDenied
 from app.services.cleaner import clean_jobs
+from app.services.jobs import invalidate_jobs_cache, is_full_time
 
 def claim_collection(source_id):
     repo = Repository(privileged=True)
-    if repo.is_supabase:
-        try:
-            source = repo.request('POST', '/rest/v1/rpc/claim_scrape_source', payload={'source_key': source_id}).json()
-        except HTTPException:
-            raise HTTPException(409, 'Source disabled, blocked, or still in cooldown; review source configuration')
-    else:
-        sources = repo.select('scraping_sources', {'id': 'eq.' + source_id})
-        if not sources or not sources[0].get('enabled') or not sources[0].get('permitted') or sources[0].get('access_denied'):
-            raise HTTPException(409, 'Source disabled, blocked, or unpermitted')
-        source = sources[0]
+    source = repo.claim_scrape_source(source_id)
 
     log = repo.write('scraping_logs', {'source_id': source_id, 'status': 'running'})[0]
     return source, log['id']
@@ -38,10 +30,27 @@ def collect_claimed(source, log_id):
             scraper = ApprovedJSONAPI(source)
 
         jobs = clean_jobs(scraper.scrape())
+        is_practice_source = source['adapter'] == 'practice'
+        if not is_practice_source:
+            jobs = [
+                job for job in jobs
+                if is_full_time({
+                    **job.model_dump(mode='python'),
+                    'job_type': job.employment_type or job.job_type,
+                })
+            ]
         if not jobs:
-            raise ValueError('Source returned no valid jobs')
+            raise ValueError('Source returned no explicitly full-time jobs')
 
-        rows = [{**j.model_dump(mode='json'), 'is_demo': source['adapter'] == 'practice'} for j in jobs]
+        rows = []
+        for job in jobs:
+            row = job.model_dump(mode='json')
+            row['is_demo'] = is_practice_source
+            row['is_active'] = not is_practice_source
+            if not is_practice_source:
+                row['employment_type'] = 'FULL_TIME'
+                row['job_type'] = 'Full-time'
+            rows.append(row)
         existing_ids = {str(row['id']) for row in repo.all('jobs', select='id')}
         inserted_count = 0
         updated_count = 0
@@ -49,6 +58,7 @@ def collect_claimed(source, log_id):
             batch = rows[start:start+100]
             batch_existing = {str(row['id']) for row in batch if str(row['id']) in existing_ids}
             repo.write('jobs', batch, conflict='id')
+            invalidate_jobs_cache()
             updated_count += len(batch_existing)
             inserted_count += len(batch) - len(batch_existing)
             existing_ids.update(str(row['id']) for row in batch)

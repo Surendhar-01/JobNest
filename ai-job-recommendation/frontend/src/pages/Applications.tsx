@@ -40,10 +40,11 @@ const STATUS_TAG_COLORS: Record<ApplicationStatus, string> = {
   Applied: 'blue',
   Interview: 'purple',
   Offer: 'success',
+  Selected: 'success',
   Rejected: 'error',
 }
 
-const STATUSES: ApplicationStatus[] = ['Saved', 'Applied', 'Interview', 'Offer', 'Rejected']
+const STATUSES: ApplicationStatus[] = ['Saved', 'Applied', 'Interview', 'Selected', 'Offer', 'Rejected']
 
 export function Applications() {
   const [filterStatus, setFilterStatus] = useState<string>('ALL')

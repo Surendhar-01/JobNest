@@ -25,6 +25,7 @@ import {
   MenuFoldOutlined,
   MenuUnfoldOutlined,
   BankOutlined,
+  LoginOutlined,
 } from '@ant-design/icons'
 import { useAuth } from '../contexts/AuthContext'
 import { useApi } from '../hooks/useApi'
@@ -411,7 +412,7 @@ export function Layout() {
       >
         <div style={{ display: 'flex', alignItems: 'center', gap: 24, height: '100%' }}>
           <Link
-            to="/"
+            to={session ? (profile?.role === 'admin' ? '/admin' : '/dashboard') : '/'}
             style={{
               textDecoration: 'none',
               display: 'inline-flex',
@@ -422,7 +423,7 @@ export function Layout() {
             className="brand"
           >
             <img
-              src="/ksrct_emblem.png"
+              src="/ksrct_emblem.webp"
               alt="KSRCT Logo"
               style={{
                 height: 38,
@@ -441,49 +442,146 @@ export function Layout() {
             </div>
           </Link>
 
-          <nav className="desktop-nav" style={{ display: 'flex', alignItems: 'center', gap: 20 }}>
-            <NavLink to="/" style={{ textDecoration: 'none', fontSize: 14, fontWeight: 500, color: '#475569' }}>
-              Home
-            </NavLink>
-            <NavLink to="/jobs" style={{ textDecoration: 'none', fontSize: 14, fontWeight: 500, color: '#475569' }}>
-              Explore jobs
-            </NavLink>
-            <a href="/#how-it-works" style={{ textDecoration: 'none', fontSize: 14, fontWeight: 500, color: '#475569' }}>
-              How it works
-            </a>
-            <a href="/#features" style={{ textDecoration: 'none', fontSize: 14, fontWeight: 500, color: '#475569' }}>
-              Features
-            </a>
-          </nav>
+          {/* Navigation Links: Public links are ONLY visible to logged-out visitors */}
+          {!session ? (
+            <nav className="desktop-nav" style={{ display: 'flex', alignItems: 'center', gap: 20 }}>
+              <NavLink to="/" style={{ textDecoration: 'none', fontSize: 14, fontWeight: 500, color: '#475569' }}>
+                Home
+              </NavLink>
+              <NavLink to="/jobs" style={{ textDecoration: 'none', fontSize: 14, fontWeight: 500, color: '#475569' }}>
+                Explore jobs
+              </NavLink>
+              <a href="/#how-it-works" style={{ textDecoration: 'none', fontSize: 14, fontWeight: 500, color: '#475569' }}>
+                How it works
+              </a>
+              <a href="/#features" style={{ textDecoration: 'none', fontSize: 14, fontWeight: 500, color: '#475569' }}>
+                Features
+              </a>
+            </nav>
+          ) : (
+            /* Authenticated Dashboard Navigation: Public homepage links are hidden */
+            <nav className="desktop-nav" style={{ display: 'flex', alignItems: 'center', gap: 18 }}>
+              <NavLink
+                to="/dashboard"
+                style={({ isActive }) => ({
+                  textDecoration: 'none',
+                  fontSize: 14,
+                  fontWeight: isActive ? 700 : 500,
+                  color: isActive ? '#2563eb' : '#475569',
+                })}
+              >
+                Dashboard
+              </NavLink>
+              <NavLink
+                to="/jobs"
+                style={({ isActive }) => ({
+                  textDecoration: 'none',
+                  fontSize: 14,
+                  fontWeight: isActive ? 700 : 500,
+                  color: isActive ? '#2563eb' : '#475569',
+                })}
+              >
+                Explore Jobs
+              </NavLink>
+              <NavLink
+                to="/recommendations"
+                style={({ isActive }) => ({
+                  textDecoration: 'none',
+                  fontSize: 14,
+                  fontWeight: isActive ? 700 : 500,
+                  color: isActive ? '#2563eb' : '#475569',
+                })}
+              >
+                For You
+              </NavLink>
+              <NavLink
+                to="/resume"
+                style={({ isActive }) => ({
+                  textDecoration: 'none',
+                  fontSize: 14,
+                  fontWeight: isActive ? 700 : 500,
+                  color: isActive ? '#2563eb' : '#475569',
+                })}
+              >
+                Resume Analyzer
+              </NavLink>
+              {profile?.role === 'admin' && (
+                <NavLink
+                  to="/admin"
+                  style={({ isActive }) => ({
+                    textDecoration: 'none',
+                    fontSize: 14,
+                    fontWeight: isActive ? 700 : 500,
+                    color: isActive ? '#2563eb' : '#475569',
+                  })}
+                >
+                  Admin Console
+                </NavLink>
+              )}
+            </nav>
+          )}
         </div>
 
         <Space size={12} className="nav-actions">
-          {session ? (
-            <Button
-              type="primary"
-              onClick={() => navigate('/dashboard')}
-              icon={<ArrowRightOutlined />}
-              style={{ borderRadius: 8, fontWeight: 600 }}
-              className="button primary small"
-            >
-              My dashboard
-            </Button>
-          ) : (
+          {!session ? (
             <>
-              <Link to="/login" style={{ textDecoration: 'none', fontSize: 14, fontWeight: 600, color: '#475569', marginRight: 8 }} className="login-link">
-                Log in
-              </Link>
               <Button
                 type="primary"
-                onClick={() => navigate('/signup')}
+                onClick={() => navigate('/login')}
+                icon={<LoginOutlined />}
                 style={{ borderRadius: 8, fontWeight: 600 }}
                 className="button primary small"
               >
-                Get started <ArrowRightOutlined />
+                Login
+              </Button>
+              <Button
+                onClick={() => navigate('/signup')}
+                style={{ borderRadius: 8, fontWeight: 600 }}
+                className="button secondary small"
+              >
+                Sign up
+              </Button>
+            </>
+          ) : (
+            <>
+              <div
+                onClick={() => navigate('/profile')}
+                style={{
+                  display: 'flex',
+                  alignItems: 'center',
+                  gap: 8,
+                  cursor: 'pointer',
+                  padding: '4px 10px',
+                  borderRadius: 10,
+                  background: '#f8fafc',
+                  border: '1px solid #e2e8f0',
+                  transition: 'background 0.15s ease',
+                }}
+                title="View candidate profile"
+              >
+                <Avatar
+                  size={26}
+                  style={{ backgroundColor: '#2563eb', fontWeight: 700, fontSize: 12 }}
+                >
+                  {profile?.full_name ? profile.full_name.charAt(0).toUpperCase() : 'U'}
+                </Avatar>
+                <span style={{ fontSize: 13, fontWeight: 600, color: '#0f172a' }}>
+                  {profile?.full_name || 'Student'}
+                </span>
+              </div>
+              <Button
+                danger
+                icon={<LogoutOutlined />}
+                onClick={async () => {
+                  await logout();
+                  navigate('/');
+                }}
+                style={{ borderRadius: 8, fontWeight: 600 }}
+              >
+                Logout
               </Button>
             </>
           )}
-
         </Space>
       </Header>
 
@@ -552,7 +650,7 @@ export function Layout() {
         className="footer"
       >
         <Space size={8} align="center">
-          <img src="/ksrct_emblem.png" alt="KSRCT" style={{ height: 22, width: 'auto' }} />
+          <img src="/ksrct_emblem.webp" alt="KSRCT" loading="lazy" style={{ height: 22, width: 'auto' }} />
           <Text strong style={{ color: '#0f172a' }}>
             pathfinder.
           </Text>

@@ -1,6 +1,6 @@
 import { useState, useMemo } from 'react'
 import { useSearchParams } from 'react-router-dom'
-import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
+import { useQuery } from '@tanstack/react-query'
 import {
   Row,
   Col,
@@ -33,8 +33,7 @@ import {
   WarningFilled,
   ApartmentOutlined,
 } from '@ant-design/icons'
-import { toast } from 'sonner'
-import { get, api, errorMessage } from '../services/api'
+import { get } from '../services/api'
 import { JobCard } from '../components/JobCard'
 import { ErrorState } from '../components/UI'
 import type { Job, Page } from '../types'
@@ -54,8 +53,8 @@ const DEPARTMENTS = [
   'Information Technology',
   'Artificial Intelligence & Data Science',
   'Artificial Intelligence & Machine Learning',
-  'Electronics & Communication',
-  'Electrical & Electronics',
+  'Electronics & Communication Engineering',
+  'Electrical & Electronics Engineering',
   'VLSI Design & Technology',
   'Mechanical Engineering',
   'Mechatronics Engineering',
@@ -64,7 +63,6 @@ const DEPARTMENTS = [
   'Food Technology',
   'Textile Technology',
   'Master of Business Administration',
-  'Master of Computer Applications',
 ]
 
 const DEPT_SHORT_LABELS: Record<string, string> = {
@@ -72,8 +70,8 @@ const DEPT_SHORT_LABELS: Record<string, string> = {
   'Information Technology': 'IT',
   'Artificial Intelligence & Data Science': 'AI & DS',
   'Artificial Intelligence & Machine Learning': 'AI & ML',
-  'Electronics & Communication': 'ECE',
-  'Electrical & Electronics': 'EEE',
+  'Electronics & Communication Engineering': 'ECE',
+  'Electrical & Electronics Engineering': 'EEE',
   'VLSI Design & Technology': 'VLSI',
   'Mechanical Engineering': 'Mechanical',
   'Mechatronics Engineering': 'Mechatronics',
@@ -82,7 +80,6 @@ const DEPT_SHORT_LABELS: Record<string, string> = {
   'Food Technology': 'Food Tech',
   'Textile Technology': 'Textile',
   'Master of Business Administration': 'MBA',
-  'Master of Computer Applications': 'MCA',
 }
 
 const SOURCE_LABELS: Record<string, string> = {
@@ -114,7 +111,6 @@ function sourceLabel(token: string): string {
 
 export function Jobs() {
   const [params, setParams] = useSearchParams()
-  const queryClient = useQueryClient()
 
   const q = params.get('q') || ''
   const location = params.get('location') || ''
@@ -179,20 +175,6 @@ export function Jobs() {
         page,
         page_size: 12,
       }),
-  })
-
-  // Live Refresh Mutation
-  const refreshMutation = useMutation({
-    mutationFn: () => api.post('/jobs/refresh'),
-    onSuccess: (res) => {
-      queryClient.invalidateQueries({ queryKey: ['/jobs'] })
-      queryClient.invalidateQueries({ queryKey: ['/jobs/filters'] })
-      queryClient.invalidateQueries({ queryKey: ['/jobs/stats'] })
-      toast.success(res.data?.message || 'Live web scraping completed with fresh listings!')
-    },
-    onError: (err) => {
-      toast.error(errorMessage(err))
-    },
   })
 
   function updateParam(key: string, value: string) {
@@ -332,18 +314,16 @@ export function Jobs() {
           Employment Type
         </Text>
         <Select
-          value={jobType || undefined}
-          placeholder="All Types"
-          allowClear
-          onChange={(val) => updateParam('job_type', val || '')}
+          value="Full-time"
+          disabled
           style={{ width: '100%' }}
           options={[
-            { label: 'Full-time', value: 'Full-time' },
-            { label: 'Internship', value: 'Internship' },
-            { label: 'Part-time', value: 'Part-time' },
-            { label: 'Contract', value: 'Contract' },
+            { label: 'Full-time Only (Active)', value: 'Full-time' },
           ]}
         />
+        <Text type="secondary" style={{ fontSize: 11, display: 'block', marginTop: 4 }}>
+          Restricted to full-time openings only.
+        </Text>
       </div>
 
       {/* Work Mode */}
@@ -410,7 +390,7 @@ export function Jobs() {
               Live Job Portal & Recruitment Explorer
             </Title>
             <Text type="secondary" style={{ fontSize: 13 }}>
-              Directly scraped and aggregated from verified recruitment websites (LinkedIn, Internshala, Instahyre, Arbeitnow, Naukri).
+              Full-time listings collected only from administrator-approved and permitted job sources.
             </Text>
           </div>
 
@@ -425,16 +405,16 @@ export function Jobs() {
             </Button>
             <Button
               type="primary"
-              icon={<ReloadOutlined spin={refreshMutation.isPending || isFetching} />}
-              loading={refreshMutation.isPending}
-              onClick={() => refreshMutation.mutate()}
+              icon={<ReloadOutlined spin={isFetching} />}
+              loading={isFetching}
+              onClick={() => void refetch()}
               style={{
                 borderRadius: 8,
                 fontWeight: 600,
                 background: 'linear-gradient(135deg, #2563eb 0%, #1d4ed8 100%)',
               }}
             >
-              Refresh Live Listings
+              Refresh Listings
             </Button>
           </Space>
         </div>
@@ -490,8 +470,12 @@ export function Jobs() {
             All
           </Button>
           {DEPARTMENTS.map((dept) => {
-            const isSelected = department.toLowerCase() === dept.toLowerCase()
             const shortLabel = DEPT_SHORT_LABELS[dept] || dept
+            const isSelected = department && (
+              department.toLowerCase() === dept.toLowerCase() ||
+              department.toLowerCase() === shortLabel.toLowerCase() ||
+              dept.toLowerCase().includes(department.toLowerCase())
+            )
             return (
               <Button
                 key={dept}
@@ -652,7 +636,7 @@ export function Jobs() {
                       No matching job listings found
                     </Text>
                     <Text type="secondary" style={{ fontSize: 13 }}>
-                      Try selecting another department or clicking 'Refresh Live Listings' to pull fresh openings.
+                      Try adjusting the filters or check back after approved job sources have been collected.
                     </Text>
                   </div>
                 }
@@ -663,10 +647,10 @@ export function Jobs() {
                   </Button>
                   <Button
                     icon={<ReloadOutlined />}
-                    onClick={() => refreshMutation.mutate()}
+                    onClick={() => void refetch()}
                     style={{ borderRadius: 8 }}
                   >
-                    Scrape Now
+                    Refresh Listings
                   </Button>
                 </Space>
               </AntEmpty>
@@ -704,7 +688,7 @@ export function Jobs() {
         title={
           <Space>
             <GlobalOutlined style={{ color: '#2563eb' }} />
-            <span>Recruitment Portals Live Status & Compliance</span>
+            <span>Approved Job Source Status</span>
           </Space>
         }
         open={statusModalOpen}
@@ -718,9 +702,8 @@ export function Jobs() {
         width={720}
       >
         <Paragraph type="secondary" style={{ fontSize: 13, marginBottom: 16 }}>
-          In accordance with project compliance rules, data is collected solely through permitted public endpoints
-          and official APIs. Platforms with active anti-bot protections (reCAPTCHA / Cloudflare) are reported transparently
-          rather than fabricating fake jobs.
+          Job collection is limited to sources explicitly configured and permitted by an administrator. This page only
+          refreshes the current listing query; it does not initiate scraping.
         </Paragraph>
 
         <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
@@ -747,7 +730,7 @@ export function Jobs() {
                   )}
                   <Text strong style={{ fontSize: 14 }}>{item.platform}</Text>
                   <Tag color={item.real_jobs_collected ? 'green' : 'red'}>
-                    {item.real_jobs_collected ? 'Live & Scraping' : 'Restricted (Anti-Bot)'}
+                    {item.real_jobs_collected ? 'Enabled & permitted' : 'Not enabled'}
                   </Tag>
                 </Space>
                 <div style={{ fontSize: 12, color: '#64748b', marginTop: 4 }}>
@@ -759,6 +742,9 @@ export function Jobs() {
               </div>
             </div>
           ))}
+          {!portalStatusData?.items?.length && (
+            <Text type="secondary">No permitted live job sources are currently configured.</Text>
+          )}
         </div>
       </Modal>
     </div>

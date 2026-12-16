@@ -46,7 +46,7 @@ export function ForgotPassword() {
           boxShadow: '0 10px 25px -5px rgba(0, 0, 0, 0.05)',
           background: '#ffffff',
         }}
-        bodyStyle={{ padding: 32 }}
+        styles={{ body: { padding: 32 } }}
       >
         <div style={{ textAlign: 'center', marginBottom: 24 }}>
           <Link to="/" style={{ textDecoration: 'none', display: 'inline-flex', alignItems: 'center', gap: 8, fontSize: 24, fontWeight: 800, color: '#0f172a' }}>

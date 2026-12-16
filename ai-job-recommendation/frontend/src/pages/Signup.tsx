@@ -28,7 +28,7 @@ export function Signup() {
   const [email, setEmail] = useState('')
   const [password, setPassword] = useState('')
   const [confirmPassword, setConfirmPassword] = useState('')
-  const [department, setDepartment] = useState('Computer Science')
+  const [department, setDepartment] = useState('Computer Science & Engineering')
   const [qualification, setQualification] = useState('B.Tech')
   const [graduationYear, setGraduationYear] = useState('2025')
   const [termsAccepted, setTermsAccepted] = useState(false)
@@ -57,7 +57,7 @@ export function Signup() {
     try {
       if (supabase) {
         // Mode A: Supabase Auth
-        const { error } = await supabase.auth.signUp({
+        const { data, error } = await supabase.auth.signUp({
           email,
           password,
           options: {
@@ -73,7 +73,12 @@ export function Signup() {
           },
         })
         if (error) throw error
-        toast.success('Registration successful! Please check your email or proceed to login.')
+        if (!data.session) {
+          toast.success('Registration successful. Check your email to confirm your account, then sign in.')
+          navigate('/login', { replace: true })
+          return
+        }
+        toast.success('Registration successful!')
       } else {
         // Mode B: Local Backend Auth
         const res = await api.post('/auth/signup', {
@@ -111,12 +116,12 @@ export function Signup() {
           boxShadow: '0 10px 25px -5px rgba(0, 0, 0, 0.05)',
           background: '#ffffff',
         }}
-        bodyStyle={{ padding: 32 }}
+        styles={{ body: { padding: 32 } }}
       >
         <div style={{ textAlign: 'center', marginBottom: 24 }}>
           <div style={{ display: 'flex', justifyContent: 'center', alignItems: 'center', marginBottom: 14 }}>
             <img
-              src="/ksrct_logo.png"
+              src="/ksrct_logo.webp"
               alt="K.S. Rangasamy College of Technology"
               style={{
                 height: 48,
@@ -235,6 +240,7 @@ export function Signup() {
                 Department
               </label>
               <select
+                aria-label="Department"
                 value={department}
                 onChange={(e) => setDepartment(e.target.value)}
                 style={{ width: '100%', height: 40, borderRadius: 10, border: '1px solid #d9d9d9', padding: '0 8px', fontSize: 12, background: '#ffffff', color: '#0f172a' }}
@@ -243,8 +249,8 @@ export function Signup() {
                 <option value="Information Technology">B.Tech. Information Technology (IT)</option>
                 <option value="Artificial Intelligence & Data Science">B.Tech. AI & Data Science (AI & DS)</option>
                 <option value="Artificial Intelligence & Machine Learning">B.E. AI & Machine Learning (AI & ML)</option>
-                <option value="Electronics & Communication">B.E. Electronics & Communication (ECE)</option>
-                <option value="Electrical & Electronics">B.E. Electrical & Electronics (EEE)</option>
+                <option value="Electronics & Communication Engineering">B.E. Electronics & Communication Engineering (ECE)</option>
+                <option value="Electrical & Electronics Engineering">B.E. Electrical & Electronics Engineering (EEE)</option>
                 <option value="VLSI Design & Technology">B.E. VLSI Design & Technology</option>
                 <option value="Mechanical Engineering">B.E. Mechanical Engineering</option>
                 <option value="Mechatronics Engineering">B.E. Mechatronics Engineering</option>
@@ -252,8 +258,7 @@ export function Signup() {
                 <option value="Biotechnology">B.Tech. Biotechnology</option>
                 <option value="Food Technology">B.Tech. Food Technology</option>
                 <option value="Textile Technology">B.Tech. Textile Technology</option>
-                <option value="Master of Business Administration">MBA - Management Studies</option>
-                <option value="Master of Computer Applications">MCA - Computer Applications</option>
+                <option value="Master of Business Administration">MBA - Department of Management Studies</option>
                 <option value="Other">Other Department</option>
               </select>
             </Col>
@@ -263,6 +268,7 @@ export function Signup() {
                 Qualification
               </label>
               <select
+                aria-label="Qualification"
                 value={qualification}
                 onChange={(e) => setQualification(e.target.value)}
                 style={{ width: '100%', height: 40, borderRadius: 10, border: '1px solid #d9d9d9', padding: '0 8px', fontSize: 12, background: '#ffffff', color: '#0f172a' }}

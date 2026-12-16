@@ -2,25 +2,29 @@
 Enables full application functionality (Auth, Jobs, Resumes, NLP, AI Recommendations, Saved Jobs, Applications, Admin Scrapers)
 both in offline/local mode and when Supabase credentials are not yet configured.
 """
+import base64
 import hashlib
 import hmac
 import json
-import logging
 import os
 import sqlite3
 import time
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from uuid import uuid4
+from app.core import settings
 
 DATA_DIR = Path(__file__).resolve().parents[2] / 'data'
 DB_PATH = DATA_DIR / 'app.db'
 STORAGE_DIR = DATA_DIR / 'resumes'
-SECRET_KEY = os.getenv('JWT_SECRET', 'pathfinder-local-secret-key-32charsmin!')
+SECRET_KEY = os.getenv('JWT_SECRET', '').strip()
+DEMO_EMAILS = frozenset({'admin@pathfinder.io', 'alex.student@pathfinder.io'})
+PASSWORD_HASH_ITERATIONS = 600_000
 
 JSON_FIELDS = {
     'technical_skills', 'soft_skills', 'certifications', 'projects',
-    'skills', 'analysis', 'history', 'explanation', 'config', 'details'
+    'skills', 'preferred_skills', 'analysis', 'history', 'explanation', 'config', 'details',
+    'metadata', 'existing_skills', 'matching_skills', 'missing_skills', 'learning_roadmap'
 }
 
 def get_connection():
@@ -95,6 +99,10 @@ def init_db():
         experience_min REAL,
         salary_min REAL,
         salary_max REAL,
+        employment_type TEXT,
+        company_logo TEXT,
+        preferred_skills TEXT DEFAULT '[]',
+        expiry_date TEXT,
         is_active INTEGER NOT NULL DEFAULT 1,
         is_demo INTEGER NOT NULL DEFAULT 0,
         created_at TEXT NOT NULL,
@@ -231,9 +239,52 @@ def init_db():
     );
     """)
 
+    cur.execute("""
+    CREATE TABLE IF NOT EXISTS chat_conversations (
+        id TEXT PRIMARY KEY,
+        user_id TEXT NOT NULL,
+        title TEXT NOT NULL DEFAULT 'New Career Chat',
+        created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL
+    );
+    """)
+
+    cur.execute("""
+    CREATE TABLE IF NOT EXISTS chat_messages (
+        id TEXT PRIMARY KEY,
+        conversation_id TEXT NOT NULL,
+        user_id TEXT NOT NULL,
+        role TEXT NOT NULL,
+        message TEXT NOT NULL,
+        metadata TEXT NOT NULL DEFAULT '{}',
+        created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL
+    );
+    """)
+
+    cur.execute("""
+    CREATE TABLE IF NOT EXISTS skill_gap_analysis (
+        id TEXT PRIMARY KEY,
+        user_id TEXT NOT NULL,
+        job_id TEXT,
+        target_role TEXT NOT NULL,
+        existing_skills TEXT NOT NULL DEFAULT '[]',
+        matching_skills TEXT NOT NULL DEFAULT '[]',
+        missing_skills TEXT NOT NULL DEFAULT '[]',
+        learning_roadmap TEXT NOT NULL DEFAULT '[]',
+        explanation TEXT NOT NULL DEFAULT '',
+        created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL
+    );
+    """)
+
     # Backward compatibility column migrations
     for table, column, definition in [
         ('profiles', 'is_active', 'INTEGER NOT NULL DEFAULT 1'),
+        ('jobs', 'employment_type', 'TEXT'),
+        ('jobs', 'company_logo', 'TEXT'),
+        ('jobs', 'preferred_skills', "TEXT DEFAULT '[]'"),
+        ('jobs', 'expiry_date', 'TEXT'),
         ('scraping_logs', 'inserted_count', 'INTEGER NOT NULL DEFAULT 0'),
         ('scraping_logs', 'updated_count', 'INTEGER NOT NULL DEFAULT 0'),
     ]:
@@ -241,15 +292,26 @@ def init_db():
         if column not in {row['name'] for row in cur.fetchall()}:
             cur.execute(f"ALTER TABLE {table} ADD COLUMN {column} {definition}")
     for col, col_type in [('created_at', 'TEXT'), ('updated_at', 'TEXT')]:
-        try:
-            cur.execute(f"ALTER TABLE scraping_logs ADD COLUMN {col} {col_type}")
-        except Exception:
-            pass
-        try:
-            cur.execute(f"ALTER TABLE admin_activity_logs ADD COLUMN {col} {col_type}")
-        except Exception:
-            pass
+        for table in ('scraping_logs', 'admin_activity_logs'):
+            cur.execute(f"PRAGMA table_info({table})")
+            if col not in {row['name'] for row in cur.fetchall()}:
+                cur.execute(f"ALTER TABLE {table} ADD COLUMN {col} {col_type}")
 
+    for operation in ("INSERT", "UPDATE"):
+        trigger = f"jobs_require_full_time_{operation.lower()}"
+        cur.execute(f"""
+        CREATE TRIGGER IF NOT EXISTS {trigger}
+        BEFORE {operation} ON jobs
+        WHEN COALESCE(NEW.is_active, 1) = 1 AND COALESCE(NEW.is_demo, 0) = 0
+         AND (
+            UPPER(COALESCE(NEW.employment_type, '')) <> 'FULL_TIME'
+            OR LOWER(REPLACE(REPLACE(TRIM(COALESCE(NEW.job_type, '')), '_', '-'), ' ', ''))
+                NOT IN ('full-time', 'fulltime')
+         )
+        BEGIN
+            SELECT RAISE(ABORT, 'Only explicitly full-time listings may be active');
+        END
+        """)
     conn.commit()
 
     # Pre-seed default scraping source
@@ -262,18 +324,46 @@ def init_db():
 
     # Pre-seed demo users
     cur.execute("SELECT COUNT(*) as count FROM auth_users")
-    if cur.fetchone()['count'] == 0:
+    if cur.fetchone()['count'] == 0 and settings.DEMO_LOGIN_ENABLED:
         seed_users(conn)
-
-    # Pre-seed jobs from practice-jobs.json if jobs table empty
-    cur.execute("SELECT COUNT(*) as count FROM jobs")
-    if cur.fetchone()['count'] == 0:
-        seed_jobs(conn)
 
     conn.close()
 
 def hash_pw(password: str) -> str:
-    return hashlib.sha256(password.encode('utf-8')).hexdigest()
+    salt = os.urandom(16)
+    derived = hashlib.pbkdf2_hmac('sha256', password.encode('utf-8'), salt, PASSWORD_HASH_ITERATIONS)
+    salt_text = base64.urlsafe_b64encode(salt).decode('ascii').rstrip('=')
+    hash_text = base64.urlsafe_b64encode(derived).decode('ascii').rstrip('=')
+    return f'pbkdf2_sha256${PASSWORD_HASH_ITERATIONS}${salt_text}${hash_text}'
+
+def verify_pw(password: str, stored_hash: str) -> bool:
+    if stored_hash.startswith('pbkdf2_sha256$'):
+        try:
+            algorithm, iterations, salt_text, expected_text = stored_hash.split('$', 3)
+            if algorithm != 'pbkdf2_sha256':
+                return False
+            iteration_count = int(iterations)
+            if not 1 <= iteration_count <= PASSWORD_HASH_ITERATIONS:
+                return False
+            salt = base64.urlsafe_b64decode(salt_text + '=' * (-len(salt_text) % 4))
+            expected = base64.urlsafe_b64decode(expected_text + '=' * (-len(expected_text) % 4))
+            actual = hashlib.pbkdf2_hmac('sha256', password.encode('utf-8'), salt, iteration_count)
+            return hmac.compare_digest(actual, expected)
+        except (ValueError, TypeError, OverflowError):
+            return False
+
+    legacy_hash = hashlib.sha256(password.encode('utf-8')).hexdigest()
+    return hmac.compare_digest(stored_hash, legacy_hash)
+
+def password_needs_rehash(stored_hash: str) -> bool:
+    try:
+        algorithm, iterations, _, _ = stored_hash.split('$', 3)
+        return algorithm != 'pbkdf2_sha256' or int(iterations) < PASSWORD_HASH_ITERATIONS
+    except ValueError:
+        return True
+
+def local_auth_ready() -> bool:
+    return len(SECRET_KEY) >= 32
 
 def seed_users(conn):
     cur = conn.cursor()
@@ -302,46 +392,9 @@ def seed_users(conn):
                  json.dumps(['Problem Solving', 'Teamwork', 'Communication']), now, now))
     conn.commit()
 
-def seed_jobs(conn):
-    try:
-        from app.services.live_scraper import collect_all_real_jobs
-        jobs = collect_all_real_jobs(limit_total=100)
-        cur = conn.cursor()
-        now = datetime.now(timezone.utc).isoformat()
-        # Clean up any legacy demo jobs
-        cur.execute("DELETE FROM jobs WHERE is_demo = 1 OR source LIKE '%fake-jobs%'")
-        for j in jobs:
-            cur.execute("""
-            INSERT OR REPLACE INTO jobs
-            (id, source_job_id, title, company, location, description, skills, experience, salary,
-             job_type, posted_date, application_url, source, collected_at, qualification, department,
-             work_mode, experience_min, is_active, is_demo, created_at, updated_at)
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-            """, (
-                j.get('id'), j.get('source_job_id'), j.get('title'), j.get('company'),
-                j.get('location'), j.get('description'), json.dumps(j.get('skills') or []),
-                j.get('experience'), j.get('salary'), j.get('job_type') or 'Full-time',
-                j.get('posted_date'), j.get('application_url'), j.get('source'),
-                j.get('collected_at') or now, j.get('qualification') or "Bachelor's Degree",
-                j.get('department') or 'Computer Science & Engineering', j.get('work_mode') or 'On-site',
-                j.get('experience_min') or 0, 1, 0, now, now
-            ))
-            # Insert skills into job_skills
-            for skill in j.get('skills') or []:
-                skill_id = f"{j['id']}_{skill}"
-                cur.execute("""
-                INSERT OR IGNORE INTO job_skills (id, job_id, skill, mandatory, evidence, created_at, updated_at)
-                VALUES (?, ?, ?, 1, 'Extracted requirement', ?, ?)
-                """, (skill_id, j['id'], skill, now, now))
-        conn.commit()
-        logging.info("Seeded %d live recruitment jobs into SQLite.", len(jobs))
-    except Exception as e:
-        logging.warning("Could not pre-seed real jobs: %s", e)
-
-# Token generation and verification
-import base64
-
 def create_jwt_token(user_id: str, email: str, role: str) -> str:
+    if not local_auth_ready():
+        raise RuntimeError('Set JWT_SECRET to at least 32 characters before using local authentication')
     payload = {
         'sub': user_id,
         'email': email,
@@ -355,6 +408,8 @@ def create_jwt_token(user_id: str, email: str, role: str) -> str:
 
 def verify_jwt_token(token: str) -> dict | None:
     try:
+        if not local_auth_ready():
+            return None
         parts = token.split('.', 1)
         if len(parts) != 2:
             return None
@@ -479,12 +534,19 @@ class SQLiteRepository:
             if conflict:
                 conflict_cols = [c.strip() for c in conflict.split(',') if c.strip() in valid_cols]
                 update_cols = [c for c in cols if c not in conflict_cols and c != 'id']
-                update_stmt = ', '.join([f"{c} = excluded.{c}" for c in update_cols])
-                sql = f"""
-                INSERT INTO {table} ({col_names})
-                VALUES ({placeholders})
-                ON CONFLICT({', '.join(conflict_cols)}) DO UPDATE SET {update_stmt}
-                """
+                if update_cols:
+                    update_stmt = ', '.join([f"{c} = excluded.{c}" for c in update_cols])
+                    sql = f"""
+                    INSERT INTO {table} ({col_names})
+                    VALUES ({placeholders})
+                    ON CONFLICT({', '.join(conflict_cols)}) DO UPDATE SET {update_stmt}
+                    """
+                else:
+                    sql = f"""
+                    INSERT INTO {table} ({col_names})
+                    VALUES ({placeholders})
+                    ON CONFLICT({', '.join(conflict_cols)}) DO NOTHING
+                    """
             else:
                 sql = f"INSERT OR REPLACE INTO {table} ({col_names}) VALUES ({placeholders})"
 
@@ -545,6 +607,44 @@ class SQLiteRepository:
         cur = self.conn.cursor()
         cur.execute(f"SELECT COUNT(*) as count FROM {table}")
         return cur.fetchone()['count']
+
+    def claim_scrape_source(self, source_id: str):
+        now = datetime.now(timezone.utc)
+        self.conn.execute("BEGIN IMMEDIATE")
+        row = self.conn.execute(
+            "SELECT * FROM scraping_sources WHERE id = ?",
+            (source_id,),
+        ).fetchone()
+        if not row:
+            self.conn.rollback()
+            return None
+
+        source = self._format_row(row)
+        if not source.get('enabled') or not source.get('permitted') or source.get('access_denied'):
+            self.conn.rollback()
+            return None
+
+        interval = int(source.get('interval_seconds') or 3600)
+        last_attempt = source.get('last_attempt')
+        if last_attempt:
+            try:
+                previous = datetime.fromisoformat(str(last_attempt).replace('Z', '+00:00'))
+                if previous.tzinfo is None:
+                    previous = previous.replace(tzinfo=timezone.utc)
+            except ValueError as exc:
+                self.conn.rollback()
+                raise ValueError('Source has an invalid last-attempt timestamp') from exc
+            if previous + timedelta(seconds=interval) > now:
+                self.conn.rollback()
+                return None
+
+        source['last_attempt'] = now.isoformat()
+        self.conn.execute(
+            "UPDATE scraping_sources SET last_attempt = ?, updated_at = ? WHERE id = ?",
+            (source['last_attempt'], source['last_attempt'], source_id),
+        )
+        self.conn.commit()
+        return source
 
     def upload(self, path, data, mime):
         STORAGE_DIR.mkdir(parents=True, exist_ok=True)

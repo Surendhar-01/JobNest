@@ -59,7 +59,7 @@ const faqs = [
     key: '2',
     label: 'Can college students with no prior experience get recommendations?',
     children:
-      'Yes! The engine identifies your coursework, academic projects, technical skills, and degree department, matching you with junior, fresher, and internship listings suited for entry-level candidates.',
+      'Yes! The engine identifies your coursework, academic projects, technical skills, and degree department, matching you with entry-level and junior full-time roles suited for fresh graduates.',
   },
   {
     key: '3',
@@ -121,7 +121,7 @@ export function Landing() {
 
           <div style={{ marginTop: 16, display: 'inline-flex', alignItems: 'center', gap: 10, background: '#ffffff', padding: '6px 16px', borderRadius: 9999, border: '1px solid #e2e8f0', boxShadow: '0 2px 8px rgba(0,0,0,0.03)' }}>
             <img
-              src="/ksrct_emblem.png"
+              src="/ksrct_emblem.webp"
               alt="KSRCT Logo"
               style={{
                 height: 24,
@@ -148,7 +148,7 @@ export function Landing() {
             boxShadow: '0 10px 25px -5px rgba(37,99,235,0.08), 0 8px 10px -6px rgba(37,99,235,0.04)',
             border: '1px solid #e2e8f0',
           }}
-          bodyStyle={{ padding: 16 }}
+          styles={{ body: { padding: 16 } }}
         >
           <form onSubmit={handleSearch}>
             <Row gutter={[12, 12]} align="middle">
@@ -199,7 +199,7 @@ export function Landing() {
           {/* Popular Tag Pills */}
           <div style={{ marginTop: 14, paddingTop: 12, borderTop: '1px solid #f1f5f9', display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap', fontSize: 12 }}>
             <span style={{ fontWeight: 600, color: '#475569' }}>Popular Searches:</span>
-            {['Python Developer', 'React Frontend', 'Data Analyst', 'Machine Learning', 'Remote', 'Internship'].map((tag) => (
+            {['Python Developer', 'React Frontend', 'Data Analyst', 'Machine Learning', 'Remote', 'Java Developer'].map((tag) => (
               <Button
                 key={tag}
                 type="text"
@@ -225,7 +225,7 @@ export function Landing() {
             { value: '100%', label: 'Transparent Match Explanations', color: '#059669' },
           ].map((item, i) => (
             <Col xs={12} sm={6} key={i}>
-              <Card style={{ borderRadius: 14, border: '1px solid #e2e8f0', background: '#ffffff', textAlign: 'center' }} bodyStyle={{ padding: 16 }}>
+              <Card style={{ borderRadius: 14, border: '1px solid #e2e8f0', background: '#ffffff', textAlign: 'center' }} styles={{ body: { padding: 16 } }}>
                 <div style={{ fontSize: 28, fontWeight: 800, color: item.color }}>{item.value}</div>
                 <div style={{ fontSize: 12, color: '#64748b', marginTop: 4, fontWeight: 600 }}>{item.label}</div>
               </Card>
@@ -251,7 +251,7 @@ export function Landing() {
 
           <Row gutter={[24, 24]}>
             <Col xs={24} md={8}>
-              <Card style={{ borderRadius: 16, height: '100%', background: '#f8fafc', border: '1px solid #e2e8f0', textAlign: 'center' }} bodyStyle={{ padding: 28 }}>
+              <Card style={{ borderRadius: 16, height: '100%', background: '#f8fafc', border: '1px solid #e2e8f0', textAlign: 'center' }} styles={{ body: { padding: 28 } }}>
                 <div style={{ width: 48, height: 48, borderRadius: 12, background: '#dbeafe', color: '#2563eb', display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: 20, fontWeight: 800, margin: '0 auto 20px' }}>
                   1
                 </div>
@@ -265,7 +265,7 @@ export function Landing() {
             </Col>
 
             <Col xs={24} md={8}>
-              <Card style={{ borderRadius: 16, height: '100%', background: '#f8fafc', border: '1px solid #e2e8f0', textAlign: 'center' }} bodyStyle={{ padding: 28 }}>
+              <Card style={{ borderRadius: 16, height: '100%', background: '#f8fafc', border: '1px solid #e2e8f0', textAlign: 'center' }} styles={{ body: { padding: 28 } }}>
                 <div style={{ width: 48, height: 48, borderRadius: 12, background: '#e0e7ff', color: '#4f46e5', display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: 20, fontWeight: 800, margin: '0 auto 20px' }}>
                   2
                 </div>
@@ -279,7 +279,7 @@ export function Landing() {
             </Col>
 
             <Col xs={24} md={8}>
-              <Card style={{ borderRadius: 16, height: '100%', background: '#f8fafc', border: '1px solid #e2e8f0', textAlign: 'center' }} bodyStyle={{ padding: 28 }}>
+              <Card style={{ borderRadius: 16, height: '100%', background: '#f8fafc', border: '1px solid #e2e8f0', textAlign: 'center' }} styles={{ body: { padding: 28 } }}>
                 <div style={{ width: 48, height: 48, borderRadius: 12, background: '#ccfbf1', color: '#0d9488', display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: 20, fontWeight: 800, margin: '0 auto 20px' }}>
                   3
                 </div>
@@ -336,7 +336,7 @@ export function Landing() {
               <Card
                 hoverable
                 style={{ borderRadius: 16, height: '100%', border: '1px solid #e2e8f0', background: '#ffffff' }}
-                bodyStyle={{ padding: 24 }}
+                styles={{ body: { padding: 24 } }}
               >
                 <div style={{ marginBottom: 16 }}>{feat.icon}</div>
                 <Title level={4} style={{ fontSize: 16, fontWeight: 700, color: '#0f172a', marginBottom: 8 }}>
@@ -380,7 +380,7 @@ export function Landing() {
                     hoverable
                     onClick={() => navigate(`/jobs?department=${encodeURIComponent(dept.name)}`)}
                     style={{ borderRadius: 16, border: '1px solid #e2e8f0', background: '#f8fafc', height: '100%', cursor: 'pointer' }}
-                    bodyStyle={{ padding: 24 }}
+                    styles={{ body: { padding: 24 } }}
                   >
                     <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 16 }}>
                       <Avatar
@@ -516,7 +516,7 @@ export function Landing() {
                   borderRadius: 20,
                   boxShadow: '0 20px 25px -5px rgba(0, 0, 0, 0.3)',
                 }}
-                bodyStyle={{ padding: 24 }}
+                styles={{ body: { padding: 24 } }}
               >
                 <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', paddingBottom: 16, borderBottom: '1px solid rgba(255,255,255,0.1)', marginBottom: 20 }}>
                   <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>

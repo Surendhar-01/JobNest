@@ -24,6 +24,273 @@ from bs4 import BeautifulSoup
 logger = logging.getLogger("job_scraper")
 logging.basicConfig(level=logging.INFO, format="%(asctime)s [%(levelname)s] %(message)s")
 
+CANONICAL_DEPARTMENTS = [
+    "Computer Science & Engineering",
+    "Information Technology",
+    "Artificial Intelligence & Data Science",
+    "Artificial Intelligence & Machine Learning",
+    "Electronics & Communication Engineering",
+    "Electrical & Electronics Engineering",
+    "VLSI Design & Technology",
+    "Mechanical Engineering",
+    "Mechatronics Engineering",
+    "Civil Engineering",
+    "Biotechnology",
+    "Food Technology",
+    "Textile Technology",
+    "Master of Business Administration",
+]
+
+DEPARTMENT_MAP: Dict[str, str] = {
+    "computer science & engineering": "Computer Science & Engineering",
+    "computer science and engineering": "Computer Science & Engineering",
+    "computer science": "Computer Science & Engineering",
+    "cse": "Computer Science & Engineering",
+    "b.e. cse": "Computer Science & Engineering",
+    "cs": "Computer Science & Engineering",
+    "master of computer applications": "Computer Science & Engineering",
+    "mca": "Computer Science & Engineering",
+
+    "information technology": "Information Technology",
+    "it": "Information Technology",
+    "b.tech. it": "Information Technology",
+    "b.tech it": "Information Technology",
+
+    "artificial intelligence & data science": "Artificial Intelligence & Data Science",
+    "artificial intelligence and data science": "Artificial Intelligence & Data Science",
+    "ai & ds": "Artificial Intelligence & Data Science",
+    "ai and ds": "Artificial Intelligence & Data Science",
+    "aids": "Artificial Intelligence & Data Science",
+    "data science": "Artificial Intelligence & Data Science",
+    "data analytics": "Artificial Intelligence & Data Science",
+
+    "artificial intelligence & machine learning": "Artificial Intelligence & Machine Learning",
+    "artificial intelligence and machine learning": "Artificial Intelligence & Machine Learning",
+    "ai & ml": "Artificial Intelligence & Machine Learning",
+    "ai and ml": "Artificial Intelligence & Machine Learning",
+    "aiml": "Artificial Intelligence & Machine Learning",
+    "machine learning": "Artificial Intelligence & Machine Learning",
+
+    "electronics & communication engineering": "Electronics & Communication Engineering",
+    "electronics and communication engineering": "Electronics & Communication Engineering",
+    "electronics & communication": "Electronics & Communication Engineering",
+    "electronics and communication": "Electronics & Communication Engineering",
+    "ece": "Electronics & Communication Engineering",
+    "b.e. ece": "Electronics & Communication Engineering",
+
+    "electrical & electronics engineering": "Electrical & Electronics Engineering",
+    "electrical and electronics engineering": "Electrical & Electronics Engineering",
+    "electrical & electronics": "Electrical & Electronics Engineering",
+    "electrical and electronics": "Electrical & Electronics Engineering",
+    "eee": "Electrical & Electronics Engineering",
+    "b.e. eee": "Electrical & Electronics Engineering",
+
+    "vlsi design & technology": "VLSI Design & Technology",
+    "vlsi design and technology": "VLSI Design & Technology",
+    "vlsi design": "VLSI Design & Technology",
+    "vlsi": "VLSI Design & Technology",
+    "b.e. vlsi": "VLSI Design & Technology",
+
+    "mechanical engineering": "Mechanical Engineering",
+    "mechanical": "Mechanical Engineering",
+    "mech": "Mechanical Engineering",
+    "b.e. mechanical": "Mechanical Engineering",
+
+    "mechatronics engineering": "Mechatronics Engineering",
+    "mechatronics": "Mechatronics Engineering",
+    "robotics": "Mechatronics Engineering",
+    "b.e. mechatronics": "Mechatronics Engineering",
+
+    "civil engineering": "Civil Engineering",
+    "civil": "Civil Engineering",
+    "b.e. civil": "Civil Engineering",
+
+    "biotechnology": "Biotechnology",
+    "biotech": "Biotechnology",
+    "b.tech. biotech": "Biotechnology",
+    "b.tech biotech": "Biotechnology",
+
+    "food technology": "Food Technology",
+    "food tech": "Food Technology",
+    "b.tech. food tech": "Food Technology",
+    "b.tech food tech": "Food Technology",
+
+    "textile technology": "Textile Technology",
+    "textile tech": "Textile Technology",
+    "textile": "Textile Technology",
+    "b.tech. textile": "Textile Technology",
+    "b.tech textile": "Textile Technology",
+
+    "master of business administration": "Master of Business Administration",
+    "business administration": "Master of Business Administration",
+    "department of management studies": "Master of Business Administration",
+    "management studies": "Master of Business Administration",
+    "management": "Master of Business Administration",
+    "mba": "Master of Business Administration",
+}
+
+DEPARTMENT_KEYWORDS: Dict[str, List[str]] = {
+    "Computer Science & Engineering": ["Software Engineer", "Full Stack Developer", "Backend Developer", "Java Developer"],
+    "Information Technology": ["Cloud Engineer", "DevOps Engineer", "System Administrator", "Cybersecurity Analyst"],
+    "Artificial Intelligence & Data Science": ["Data Scientist", "Data Analyst", "Data Engineer"],
+    "Artificial Intelligence & Machine Learning": ["Machine Learning Engineer", "AI Engineer", "Deep Learning Engineer"],
+    "Electronics & Communication Engineering": ["Electronics Engineer", "Embedded Systems Engineer", "IoT Engineer"],
+    "Electrical & Electronics Engineering": ["Electrical Engineer", "Power Systems Engineer", "Substation Engineer"],
+    "VLSI Design & Technology": ["VLSI Design Engineer", "ASIC Design Engineer", "FPGA Engineer"],
+    "Mechanical Engineering": ["Mechanical Engineer", "CAD Design Engineer", "Thermal Engineer"],
+    "Mechatronics Engineering": ["Mechatronics Engineer", "Robotics Engineer", "Automation Engineer"],
+    "Civil Engineering": ["Civil Engineer", "Structural Engineer", "Site Engineer"],
+    "Biotechnology": ["Biotechnology Engineer", "Bioinformatics Analyst", "Biomedical Engineer"],
+    "Food Technology": ["Food Technologist", "Food Safety Specialist", "Food Processing"],
+    "Textile Technology": ["Textile Engineer", "Textile Technologist", "Fabric Technologist"],
+    "Master of Business Administration": ["Business Analyst", "Product Manager", "Marketing Manager", "HR Generalist"],
+}
+
+NON_FULL_TIME_PATTERN = re.compile(
+    r'\b(intern|internship|interns|part[\s-]time|freelance|freelancer|contract|contractor|contractual|contract[\s-]based|temporary|temp|stipend)\b',
+    re.IGNORECASE
+)
+
+def is_full_time_job(title: str = "", description: str = "", job_type: Any = "") -> bool:
+    """
+    Enforces that only verified Full-time jobs are accepted.
+    Filters out part-time, internships, freelance, or contract-based jobs.
+    """
+    if isinstance(job_type, (list, tuple)):
+        jt = " ".join(str(x) for x in job_type).strip().lower()
+    else:
+        jt = str(job_type or "").strip().lower()
+
+    jt = re.sub(r"[\s_]+", "-", jt)
+    if not jt or NON_FULL_TIME_PATTERN.search(jt):
+        return False
+    if re.sub(r"[\s_-]+", "", jt) != "fulltime":
+        return False
+
+    if NON_FULL_TIME_PATTERN.search(title or ""):
+        return False
+
+    if description:
+        desc_head = description[:300].lower()
+        if re.search(r'\b(this is an? internship|internship opportunity|part[\s-]time role|freelance position|on contract basis|stipend:)\b', desc_head):
+            return False
+
+    return True
+
+def normalize_department(dept: Optional[str]) -> str:
+    if not dept:
+        return ""
+    clean = dept.strip().lower()
+    return DEPARTMENT_MAP.get(clean, dept.strip())
+
+def infer_department(title: str, skills: List[str] = None, text: str = "") -> str:
+    """
+    Accurately classifies jobs into one of the 14 academic departments of KSRCT.
+    Uses a 3-level hierarchical classifier:
+      Level 1: High-precision Title regex matching (prevents false positives from descriptions).
+      Level 2: Explicit Skills keyword matching.
+      Level 3: Multi-word domain phrases in description.
+    """
+    skills = skills or []
+    t = f" {title.lower()} "
+    sk = " ".join(skills).lower()
+
+    # LEVEL 1: High-precision Title Matching
+    # 1. Food Technology
+    if re.search(r'\b(food|beverage|nutrition|dairy|fssai|haccp|bakery|culinary|brewery|confectionery|meat|poultry)\b', t):
+        return "Food Technology"
+    # 2. Textile Technology
+    if re.search(r'\b(textile|textiles|garment|garments|apparel|fabric|fabrics|yarn|weaving|spinning|knitting|merchandiser|merchandising|fashion design)\b', t):
+        return "Textile Technology"
+    # 3. Biotechnology
+    if re.search(r'\b(biotech|biotechnology|bioinformatics|microbiolog\w*|biochem\w*|genetics|biomedical|molecular biology|pharma\w*|clinical research|bioscience)\b', t):
+        return "Biotechnology"
+    # 4. VLSI Design & Technology
+    if re.search(r'\b(vlsi|asic|fpga|rtl|soc|semiconductor|chip design|physical design|verilog|vhdl|dft engineer|analog layout)\b', t):
+        return "VLSI Design & Technology"
+    # 5. Mechatronics Engineering
+    if re.search(r'\b(mechatronics|robotics|robotic|automation engineer|plc programmer|scada engineer|instrumentation engineer|drone engineer)\b', t):
+        return "Mechatronics Engineering"
+    # 6. Civil Engineering
+    if re.search(r'\b(civil|structural engineer|construction engineer|site engineer|site supervisor|building engineer|surveyor|surveying|staad|revit|highway engineer|transportation engineer|geotechnical)\b', t):
+        return "Civil Engineering"
+    # 7. Mechanical Engineering
+    if re.search(r'\b(mechanical|solidworks|catia|creo|hvac|automobile|automotive|cnc|machining|piping|thermal engineer|manufacturing engineer|production engineer|maintenance engineer|tooling engineer)\b', t):
+        return "Mechanical Engineering"
+    # 8. Electrical & Electronics Engineering
+    if re.search(r'\b(electrical|power systems|substation|switchgear|transformer|power electronics|high voltage|electric motor|grid engineer)\b', t):
+        return "Electrical & Electronics Engineering"
+    # 9. Electronics & Communication Engineering
+    if re.search(r'\b(electronics|embedded|pcb|microcontroller|telecom|telecommunication|hardware engineer|iot engineer|firmware|rf engineer|wireless engineer)\b', t):
+        return "Electronics & Communication Engineering"
+    # 10. AI & ML
+    if re.search(r'\b(machine learning|deep learning|nlp|llm|ai engineer|artificial intelligence engineer|computer vision|genai|generative ai|prompt engineer)\b', t):
+        return "Artificial Intelligence & Machine Learning"
+    # 11. AI & DS
+    if re.search(r'\b(data science|data scientist|data analyst|data engineer|bi developer|business intelligence|big data|data analytics|tableau developer|power bi developer)\b', t):
+        return "Artificial Intelligence & Data Science"
+    # 12. IT (DevOps/Cloud/Infra/Security)
+    if re.search(r'\b(devops|cloud|system admin|network engineer|cybersecurity|infosec|sre|site reliability|dba|database admin|it support|infrastructure)\b', t):
+        return "Information Technology"
+    # 13. MBA (Business/Mgmt/Sales/HR/Finance)
+    if re.search(r'\b(business analyst|marketing|human resources|hr executive|hr manager|hr generalist|product manager|sales manager|business development|operations manager|finance|financial analyst|account manager|supply chain|growth manager|solutions engineer|talent acquisition|recruiter)\b', t):
+        return "Master of Business Administration"
+    # 14. CSE (Software/Web/Mobile/Fullstack/Backend/Frontend)
+    if re.search(r'\b(software|developer|frontend|backend|full stack|fullstack|web developer|java|python|c\+\+|dotnet|\.net|react|angular|node|ios|android|mobile developer|programmer|qa|tester|test engineer|application engineer)\b', t):
+        return "Computer Science & Engineering"
+
+    # LEVEL 2: Skills matching
+    if any(k in sk for k in ["food safety", "food science", "haccp", "fssai"]): return "Food Technology"
+    if any(k in sk for k in ["textile", "garment", "apparel", "weaving", "spinning"]): return "Textile Technology"
+    if any(k in sk for k in ["biotech", "bioinformatics", "microbiology", "molecular biology"]): return "Biotechnology"
+    if any(k in sk for k in ["vlsi", "verilog", "vhdl", "asic", "fpga", "rtl"]): return "VLSI Design & Technology"
+    if any(k in sk for k in ["robotics", "plc", "scada", "ros", "mechatronics"]): return "Mechatronics Engineering"
+    if any(k in sk for k in ["civil", "autocad civil", "staad", "revit", "construction"]): return "Civil Engineering"
+    if any(k in sk for k in ["solidworks", "catia", "creo", "ansys", "hvac", "cnc"]): return "Mechanical Engineering"
+    if any(k in sk for k in ["power systems", "substation", "transformer", "switchgear"]): return "Electrical & Electronics Engineering"
+    if any(k in sk for k in ["embedded systems", "pcb design", "microcontroller", "firmware", "iot"]): return "Electronics & Communication Engineering"
+    if any(k in sk for k in ["pytorch", "tensorflow", "deep learning", "nlp", "llm", "computer vision"]): return "Artificial Intelligence & Machine Learning"
+    if any(k in sk for k in ["data science", "data analytics", "power bi", "tableau", "big data"]): return "Artificial Intelligence & Data Science"
+    if any(k in sk for k in ["aws", "docker", "kubernetes", "devops", "terraform", "cybersecurity"]): return "Information Technology"
+    if any(k in sk for k in ["marketing", "sales", "human resources", "finance", "business analysis"]): return "Master of Business Administration"
+
+    # LEVEL 3: Description context
+    desc_sample = text[:1000].lower()
+    if re.search(r'\b(food processing|food safety|food quality|dairy technology|beverage industry)\b', desc_sample): return "Food Technology"
+    if re.search(r'\b(textile manufacturing|garment production|yarn spinning|fabric weaving)\b', desc_sample): return "Textile Technology"
+    if re.search(r'\b(biotechnology|bioinformatics|microbiology lab|clinical trials)\b', desc_sample): return "Biotechnology"
+    if re.search(r'\b(vlsi design|asic verification|physical design engineer|semiconductor foundry)\b', desc_sample): return "VLSI Design & Technology"
+    if re.search(r'\b(mechatronics systems|robotics automation|plc programming)\b', desc_sample): return "Mechatronics Engineering"
+    if re.search(r'\b(structural engineering|civil construction|building construction|site supervision)\b', desc_sample): return "Civil Engineering"
+    if re.search(r'\b(mechanical engineering|hvac design|machining processes|automotive engineering)\b', desc_sample): return "Mechanical Engineering"
+    if re.search(r'\b(power transmission|electrical substation|switchgear maintenance)\b', desc_sample): return "Electrical & Electronics Engineering"
+    if re.search(r'\b(embedded systems development|pcb layout|firmware engineering)\b', desc_sample): return "Electronics & Communication Engineering"
+    if re.search(r'\b(machine learning models|deep learning algorithms|natural language processing)\b', desc_sample): return "Artificial Intelligence & Machine Learning"
+    if re.search(r'\b(data science pipelines|data engineering|business intelligence analytics)\b', desc_sample): return "Artificial Intelligence & Data Science"
+    if re.search(r'\b(devops infrastructure|cloud architecture|network security)\b', desc_sample): return "Information Technology"
+    if re.search(r'\b(business management|sales strategy|financial planning|human resources management)\b', desc_sample): return "Master of Business Administration"
+
+    return "Computer Science & Engineering"
+
+def matches_department(job, requested_department: str) -> bool:
+    if not requested_department:
+        return True
+    target = normalize_department(requested_department)
+    if not target:
+        return True
+    title = job.get("job_title") or job.get("title") or ""
+    skills = job.get("skills") or []
+    desc = job.get("description") or ""
+
+    inferred = infer_department(title, skills, desc)
+    t_clean = f" {title.lower()} "
+    if inferred != "Computer Science & Engineering" or re.search(r'\b(software|developer|frontend|backend|full stack|fullstack|web developer|java|python|c\+\+|dotnet|\.net|react|angular|node|ios|android|mobile developer|programmer|qa|tester|test engineer)\b', t_clean):
+        dept = inferred
+    else:
+        dept = normalize_department(job.get("department")) or inferred
+
+    return dept.casefold() == target.casefold()
+
 # Common skill keywords to extract from titles and descriptions
 COMMON_SKILLS = [
     "Python", "Java", "C++", "C#", "Golang", "Go", "Rust", "JavaScript", "TypeScript",
@@ -34,7 +301,11 @@ COMMON_SKILLS = [
     "Machine Learning", "Deep Learning", "NLP", "LLM", "Generative AI", "PyTorch",
     "TensorFlow", "Pandas", "NumPy", "Scikit-Learn", "Data Science", "Data Engineering",
     "Apache Spark", "Airflow", "Kafka", "Tableau", "Power BI", "DevOps", "Microservices",
-    "REST API", "GraphQL", "Cybersecurity", "Penetration Testing", "Agile", "Scrum"
+    "REST API", "GraphQL", "Cybersecurity", "Penetration Testing", "Agile", "Scrum",
+    "AutoCAD", "SolidWorks", "CATIA", "ANSYS", "Revit", "Civil 3D", "STAAD Pro",
+    "VLSI", "Embedded Systems", "PCB Design", "Microcontrollers", "Arduino", "IoT",
+    "Robotics", "PLC", "SCADA", "MATLAB", "Simulink", "Food Science", "HACCP",
+    "Textile Design", "Weaving", "Spinning", "Apparel"
 ]
 
 def extract_skills_from_text(text: str) -> List[str]:

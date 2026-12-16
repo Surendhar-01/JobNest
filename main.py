@@ -2,82 +2,35 @@ from fastapi import FastAPI, HTTPException, Query
 from contextlib import asynccontextmanager
 from datetime import datetime, timezone
 from typing import Optional, List, Dict, Any
-import asyncio
 import io
 import csv
 from fastapi.responses import StreamingResponse
 
-from job_scraper import (
-    get_jobs,
-    scrape_linkedin_jobs,
-    scrape_naukri_jobs,
-    scrape_instahyre_jobs,
-    scrape_remoteok_jobs,
-    scrape_arbeitnow_jobs,
-    scrape_jobicy_jobs,
-    scrape_remotive_jobs
-)
+from job_scraper import CANONICAL_DEPARTMENTS, matches_department, is_full_time_job
 
-REFRESH_INTERVAL = 30 * 60  # 30 minutes auto-refresh window
-
-# In-memory store for live scraped jobs (no pre-existing CSV datasets)
+# Retained only for compatibility with the retired legacy API.
 jobs_cache: List[Dict[str, Any]] = []
 last_refresh: float = 0.0
-refresh_lock = asyncio.Lock()
-is_scraping: bool = False
+is_scraping = False
 
 
 async def refresh_jobs(force: bool = False, sources: Optional[List[str]] = None) -> List[Dict[str, Any]]:
-    """
-    Directly scrapes real-time job listings from recruitment websites
-    (LinkedIn, Naukri, Instahyre, RemoteOK, Arbeitnow, Jobicy, Remotive).
-    Does NOT read from pre-existing CSV datasets.
-    """
-    global jobs_cache, last_refresh, is_scraping
-
-    async with refresh_lock:
-        now = datetime.now(timezone.utc).timestamp()
-
-        # If cache is populated and not expired, and not forced, return cached results
-        if not force and jobs_cache and (now - last_refresh < REFRESH_INTERVAL):
-            return jobs_cache
-
-        is_scraping = True
-        try:
-            # Perform live web scraping across recruitment portals in background worker threads
-            fetched_jobs = await asyncio.to_thread(get_jobs, sources=sources, limit_per_source=20)
-
-            if not fetched_jobs and not jobs_cache:
-                raise HTTPException(
-                    status_code=503,
-                    detail="Live job scraping returned no records. Please retry shortly."
-                )
-
-            if fetched_jobs:
-                jobs_cache = fetched_jobs
-                last_refresh = datetime.now(timezone.utc).timestamp()
-
-            return jobs_cache
-        finally:
-            is_scraping = False
+    raise HTTPException(
+        status_code=410,
+        detail="The legacy direct-scraping service is retired; use administrator-approved sources in the primary backend.",
+    )
 
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
-    """
-    On microservice startup, immediately trigger direct web scraping
-    from live recruitment websites.
-    """
-    # Trigger initial scrape in the background without blocking server boot
-    asyncio.create_task(refresh_jobs(force=True))
     yield
 
 
 from fastapi.middleware.cors import CORSMiddleware
 
 app = FastAPI(
-    title="Real-Time Job Scraping & Recommendation Microservice",
-    description="Directly scrapes live job openings from recruitment websites such as LinkedIn, Naukri, Instahyre, RemoteOK, Arbeitnow, Jobicy, and Remotive without reading from CSV datasets.",
+    title="Retired Legacy Job Scraper",
+    description="Direct scraping is disabled; use the primary backend's administrator-approved source collection.",
     version="2.0.0",
     lifespan=lifespan
 )
@@ -94,9 +47,9 @@ app.add_middleware(
 @app.get("/")
 def home():
     return {
-        "service": "Real-Time Job Scraping & Recommendation Service",
-        "status": "online",
-        "data_source": "Direct Web Scraping (LinkedIn, Naukri, Instahyre, RemoteOK, Arbeitnow, Jobicy, Remotive)",
+        "service": "Retired Legacy Job Scraper",
+        "status": "retired",
+        "data_source": "disabled",
         "csv_dataset_used": False,
         "total_jobs_in_cache": len(jobs_cache),
         "last_refresh_utc": datetime.fromtimestamp(last_refresh, tz=timezone.utc).isoformat() if last_refresh else None,
@@ -106,52 +59,19 @@ def home():
 
 @app.get("/sources")
 def list_sources():
-    """Returns available recruitment portals and their live scraping adapters."""
+    """Return no sources from the retired legacy service."""
     return {
-        "supported_portals": [
-            {
-                "name": "LinkedIn",
-                "type": "Direct HTML Web Scraper",
-                "coverage": "Worldwide & India tech and corporate jobs",
-                "status": "Active"
-            },
-            {
-                "name": "Naukri",
-                "type": "Official XML Sitemap Feed + Direct Session Scraper",
-                "coverage": "India tech, enterprise & IT job listings (title, company, location, experience, posting date)",
-                "status": "Active (CAPTCHA-gated search API untouched; listings collected from Naukri's robots.txt-declared sitemaps)"
-            },
-            {
-                "name": "Instahyre",
-                "type": "Direct Recruitment Platform API Scraper",
-                "coverage": "Top Indian startups & product firms (Bangalore, Pune, Remote)",
-                "status": "Active"
-            },
-            {
-                "name": "RemoteOK",
-                "type": "Direct Global Remote Job Board Scraper",
-                "coverage": "Global remote software engineering, AI, DevOps",
-                "status": "Active"
-            },
-            {
-                "name": "Arbeitnow",
-                "type": "Verified Tech Job Board Scraper",
-                "coverage": "European and global tech opportunities",
-                "status": "Active"
-            },
-            {
-                "name": "Jobicy",
-                "type": "Direct Remote Job Board Scraper",
-                "coverage": "Engineering, marketing, product & data roles",
-                "status": "Active"
-            },
-            {
-                "name": "Remotive",
-                "type": "Direct Remote Engineering Scraper",
-                "coverage": "Software development, data, DevOps",
-                "status": "Active"
-            }
-        ]
+        "supported_portals": [],
+        "status": "Legacy direct scraping is disabled; configure approved sources in the primary backend."
+    }
+
+
+@app.get("/departments")
+def get_canonical_departments():
+    """Returns the 14 canonical academic departments."""
+    return {
+        "departments": CANONICAL_DEPARTMENTS,
+        "count": len(CANONICAL_DEPARTMENTS)
     }
 
 
@@ -160,29 +80,41 @@ async def get_all_jobs(
     source: Optional[str] = Query(None, description="Filter by portal: LinkedIn, Naukri, Instahyre, RemoteOK, Arbeitnow, Jobicy, Remotive"),
     search: Optional[str] = Query(None, description="Search query across job title, company, or skills"),
     location: Optional[str] = Query(None, description="Filter by job location"),
+    department: Optional[str] = Query(None, description="Filter by academic department (14 departments)"),
     limit: int = Query(50, ge=1, le=200, description="Maximum number of jobs to return"),
     page: int = Query(1, ge=1, description="Page number for pagination")
 ):
-    """
-    Returns real job listings scraped directly from recruitment portals.
-    Does not use or load any pre-existing CSV datasets.
-    """
+    """Legacy route retained for compatibility; direct scraping is disabled."""
     # If cache is empty and not currently scraping, populate from live portals
     if not jobs_cache:
         await refresh_jobs(force=True)
 
     results = jobs_cache
 
+    # Strict Full-time only enforcement across all listings
+    results = [
+        j for j in results
+        if is_full_time_job(
+            title=j.get("job_title") or j.get("title") or "",
+            description=j.get("description") or "",
+            job_type=j.get("job_type") or ""
+        )
+    ]
+
+    # Department filter (14 canonical departments)
+    if department and isinstance(department, str):
+        results = [j for j in results if matches_department(j, department)]
+
     # Source filter
-    if source:
+    if source and isinstance(source, str):
         src_lower = source.strip().lower()
         results = [j for j in results if src_lower in j.get("source", "").lower()]
 
     # Keyword / Search filter
-    if search:
+    if search and isinstance(search, str):
         q_lower = search.strip().lower()
         def matches_query(j):
-            title = j.get("job_title", "").lower()
+            title = (j.get("job_title") or j.get("title") or "").lower()
             comp = (j.get("company") or "").lower()
             skills_val = j.get("skills", [])
             skills_text = " ".join(skills_val).lower() if isinstance(skills_val, list) else str(skills_val).lower()
@@ -190,21 +122,24 @@ async def get_all_jobs(
         results = [j for j in results if matches_query(j)]
 
     # Location filter
-    if location:
+    if location and isinstance(location, str):
         loc_lower = location.strip().lower()
         results = [j for j in results if loc_lower in j.get("location", "").lower()]
 
+    limit_val = limit if isinstance(limit, int) else 50
+    page_val = page if isinstance(page, int) else 1
+
     total_matched = len(results)
-    start_idx = (page - 1) * limit
-    end_idx = start_idx + limit
+    start_idx = (page_val - 1) * limit_val
+    end_idx = start_idx + limit_val
     paginated_jobs = results[start_idx:end_idx]
 
     return {
         "status": "success",
         "data_source": "Live Recruitment Portals",
         "total_jobs": total_matched,
-        "page": page,
-        "page_size": limit,
+        "page": page_val,
+        "page_size": limit_val,
         "jobs": paginated_jobs
     }
 
@@ -228,16 +163,31 @@ async def manual_refresh(
 
 @app.get("/stats")
 def get_stats():
-    """Returns portal distribution statistics of the live scraped jobs."""
+    """Returns portal and department distribution statistics of the live scraped jobs."""
     distribution: Dict[str, int] = {}
-    for j in jobs_cache:
+    dept_distribution: Dict[str, int] = {dept: 0 for dept in CANONICAL_DEPARTMENTS}
+
+    full_time_jobs = [
+        j for j in jobs_cache
+        if is_full_time_job(
+            title=j.get("job_title") or j.get("title") or "",
+            description=j.get("description") or "",
+            job_type=j.get("job_type") or ""
+        )
+    ]
+
+    for j in full_time_jobs:
         src = j.get("source", "Unknown")
         distribution[src] = distribution.get(src, 0) + 1
+        dept = j.get("department")
+        if dept and dept in dept_distribution:
+            dept_distribution[dept] += 1
 
     return {
-        "total_live_jobs": len(jobs_cache),
+        "total_live_jobs": len(full_time_jobs),
         "last_refresh_utc": datetime.fromtimestamp(last_refresh, tz=timezone.utc).isoformat() if last_refresh else None,
-        "distribution_by_portal": distribution
+        "distribution_by_portal": distribution,
+        "distribution_by_department": dept_distribution
     }
 
 

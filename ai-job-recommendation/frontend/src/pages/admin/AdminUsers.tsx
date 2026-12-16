@@ -19,8 +19,8 @@ const DEPARTMENTS = [
   'Information Technology',
   'Artificial Intelligence & Data Science',
   'Artificial Intelligence & Machine Learning',
-  'Electronics & Communication',
-  'Electrical & Electronics',
+  'Electronics & Communication Engineering',
+  'Electrical & Electronics Engineering',
   'VLSI Design & Technology',
   'Mechanical Engineering',
   'Mechatronics Engineering',
@@ -29,7 +29,6 @@ const DEPARTMENTS = [
   'Food Technology',
   'Textile Technology',
   'Master of Business Administration',
-  'Master of Computer Applications',
 ]
 
 export function AdminUsers() {

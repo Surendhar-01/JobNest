@@ -21,6 +21,7 @@ import {
   YAxis,
 } from 'recharts'
 import type { ScrapeLog } from '../types'
+import { AnimatedStatistic, AnimatedNumber } from '../components/AnimatedNumber'
 import {
   AdminPageHeader,
   AdminPanel,
@@ -38,6 +39,7 @@ export function Admin() {
   const navigate = useNavigate()
   const statsQuery = useAdminStats()
   const stats = statsQuery.data
+
   const departments = chartEntries(stats?.jobs_by_department)
   const sources = chartEntries(stats?.jobs_by_source).map((item) => ({
     ...item,
@@ -96,28 +98,28 @@ export function Admin() {
               <Col xs={24} sm={12} xl={6}>
                 <div className="admin-kpi-card">
                   <div className="admin-kpi-icon blue"><UserOutlined /></div>
-                  <Statistic title="Total registered users" value={stats.users} />
+                  <AnimatedStatistic title="Total registered users" value={stats.users} delay={0} />
                   <Text type="secondary">All user profiles</Text>
                 </div>
               </Col>
               <Col xs={24} sm={12} xl={6}>
                 <div className="admin-kpi-card">
                   <div className="admin-kpi-icon purple"><DatabaseOutlined /></div>
-                  <Statistic title="Total jobs" value={stats.jobs} />
-                  <Text type="secondary">{stats.active_jobs} currently active</Text>
+                  <AnimatedStatistic title="Total jobs" value={stats.jobs} delay={80} />
+                  <Text type="secondary"><AnimatedNumber value={stats.active_jobs} delay={80} /> currently active</Text>
                 </div>
               </Col>
               <Col xs={24} sm={12} xl={6}>
                 <div className="admin-kpi-card">
                   <div className="admin-kpi-icon teal"><SafetyCertificateOutlined /></div>
-                  <Statistic title="Active job sources" value={stats.active_sources} />
+                  <AnimatedStatistic title="Active job sources" value={stats.active_sources} delay={160} />
                   <Text type="secondary">Enabled and permitted</Text>
                 </div>
               </Col>
               <Col xs={24} sm={12} xl={6}>
                 <div className="admin-kpi-card">
                   <div className="admin-kpi-icon amber"><SyncOutlined /></div>
-                  <Statistic title="Jobs in latest run" value={stats.jobs_collected_latest_run} />
+                  <AnimatedStatistic title="Jobs in latest run" value={stats.jobs_collected_latest_run} delay={240} />
                   <Text type="secondary">Latest collection activity</Text>
                 </div>
               </Col>

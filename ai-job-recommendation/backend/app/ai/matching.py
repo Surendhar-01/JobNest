@@ -4,6 +4,7 @@ from functools import lru_cache
 from fastapi import HTTPException
 from app.ai.resume import detect_skills
 from app.core import settings
+from app.services.jobs import is_full_time
 
 model_lock = threading.Lock()
 
@@ -91,12 +92,21 @@ def score_job(job, profile, analysis, semantic):
         'eligibility': eligibility,
         'reason': '; '.join(reasons) or 'Semantic relevance to your candidate profile',
         'components': values,
+        'breakdown_percentages': {
+            'overall_match': round(score, 1),
+            'skills_match': round(values.get('skills', 0.0) * 100, 1),
+            'education_match': round(values.get('qualification', 0.0) * 100, 1) if 'qualification' in values else None,
+            'experience_match': round(values.get('experience', 0.0) * 100, 1) if 'experience' in values else None,
+            'location_match': round(values.get('location', 0.0) * 100, 1) if 'location' in values else None,
+            'semantic_match': round(values.get('semantic', 0.0) * 100, 1),
+        },
         'weights': settings.WEIGHTS,
         'skill_basis': 'Explicit source skills' if job.get('skills') else 'Skill mentions in description',
         'disclaimer': 'A system-generated relevance score, not a probability of being hired.'
     }
 
 def rank_jobs(jobs, profile, analysis):
+    jobs = [j for j in (jobs or []) if is_full_time(j) and not j.get('is_demo')]
     if not jobs:
         return []
 

@@ -1,9 +1,12 @@
 import axios from 'axios'
 import { supabase } from './supabase'
 
+export const LONG_REQUEST_TIMEOUT_MS = 90_000
+export const UPLOAD_REQUEST_TIMEOUT_MS = 120_000
+
 export const api = axios.create({
   baseURL: import.meta.env.VITE_API_URL || 'http://127.0.0.1:8001/api',
-  timeout: 180000,
+  timeout: 20_000,
 })
 
 api.interceptors.request.use(async (config) => {
