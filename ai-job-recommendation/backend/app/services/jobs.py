@@ -20,6 +20,22 @@ _jobs_cache: list[dict] | None = None
 _jobs_cache_expires_at = 0.0
 
 
+def is_linkedin_job(job) -> bool:
+    values = (
+        job.get('source'),
+        job.get('application_url'),
+        job.get('job_url'),
+        job.get('url'),
+    )
+    return any(
+        isinstance(value, str) and (
+            'linkedin.com' in value.casefold()
+            or value.strip().casefold() == 'linkedin'
+        )
+        for value in values
+    )
+
+
 def invalidate_jobs_cache():
     global _jobs_cache, _jobs_cache_expires_at
     with _jobs_cache_lock:
@@ -108,6 +124,8 @@ def jobs_all():
                 job = dict(row)
                 if job.get('is_demo') or 'fake-jobs' in (job.get('source') or ''):
                     continue
+                if is_linkedin_job(job):
+                    continue
                 if not is_full_time(job) or is_expired(job):
                     continue
                 job['department'] = get_job_department(job)
@@ -140,6 +158,11 @@ def filter_rows(rows, q=None, title=None, company=None, location=None, skills=No
         # STRICT REQUIREMENT 1: Only display full-time job openings
         if not is_full_time(job):
             continue
+
+        if job_type:
+            requested_type = re.sub(r'[\s_-]+', '', job_type).casefold()
+            if requested_type != 'fulltime':
+                continue
 
         # STRICT REQUIREMENT 2: When a user selects a department, display ONLY jobs related to that department
         if department and not matches_department(job, department):

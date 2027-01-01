@@ -2,7 +2,6 @@
 Live Multi-Portal Web Scraper Service
 Scrapes real job openings from verified recruitment websites:
 - Internshala (Civil, Mechanical, ECE, CSE, EEE jobs with salary & experience)
-- LinkedIn (Authorized public guest search)
 - Instahyre (Indian startup & product tech jobs)
 - Arbeitnow (Verified global developer jobs)
 - RemoteOK & Jobicy (Global remote engineering jobs)
@@ -486,6 +485,9 @@ def scrape_linkedin(
     Scrapes live public job listings from LinkedIn Guest Search across all 14 departments
     without requiring authentication. Enforces full-time jobs only.
     """
+    logger.warning("LinkedIn job collection is disabled by policy.")
+    return []
+
     if not keywords:
         target_depts = departments or list(DEPARTMENT_KEYWORDS.keys())
         keywords = []
@@ -1400,7 +1402,6 @@ def check_recruitment_portals_status() -> List[Dict[str, Any]]:
     """
     Returns legal & technical availability status of major recruitment platforms.
     """
-    linkedin_enabled = os.getenv("ENABLE_LINKEDIN_SCRAPER", "false").lower() == "true"
     adzuna_configured = bool(os.getenv("ADZUNA_APP_ID") and os.getenv("ADZUNA_APP_KEY"))
     return [
         {
@@ -1426,10 +1427,10 @@ def check_recruitment_portals_status() -> List[Dict[str, Any]]:
         },
         {
             "platform": "LinkedIn",
-            "status": "Available" if linkedin_enabled else "Disabled by Policy (Requires explicit permission)",
-            "method": "Authorized Guest Search API" if linkedin_enabled else "Disabled unless ENABLE_LINKEDIN_SCRAPER=true",
-            "real_jobs_collected": linkedin_enabled,
-            "notes": "LinkedIn scraping is disabled by default unless explicit permission is configured."
+            "status": "Disabled by Policy",
+            "method": "Not collected",
+            "real_jobs_collected": False,
+            "notes": "LinkedIn job collection is disabled by policy."
         },
         {
             "platform": "Internshala",
@@ -1503,7 +1504,7 @@ def collect_all_real_jobs(limit_total: int = 250) -> List[Dict[str, Any]]:
     Internshala (fresher, entry-level, small businesses across 14 departments),
     Instahyre (Indian tech startups & product companies),
     RemoteOK, Jobicy, Remotive (global full-time roles),
-    Arbeitnow, Naukri, and LinkedIn Guest Search.
+    Arbeitnow, and Naukri.
     Strictly restricts all listings to Full-Time jobs only.
     """
     batches: List[List[Dict[str, Any]]] = []
@@ -1520,8 +1521,6 @@ def collect_all_real_jobs(limit_total: int = 250) -> List[Dict[str, Any]]:
             executor.submit(scrape_lever, None, 30),
             executor.submit(scrape_adzuna, "software engineer", "in", 30),
         ]
-        if os.getenv("ENABLE_LINKEDIN_SCRAPER", "false").lower() == "true":
-            futures.append(executor.submit(scrape_linkedin, None, None, "India", 40))
         for future in as_completed(futures):
             try:
                 batches.append(future.result())

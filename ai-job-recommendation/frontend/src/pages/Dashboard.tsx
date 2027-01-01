@@ -121,15 +121,6 @@ export function Dashboard() {
           >
             My Profile
           </Button>
-          <Button
-            danger
-            type="primary"
-            icon={<LogoutOutlined />}
-            onClick={handleLogout}
-            style={{ borderRadius: 8, fontWeight: 600 }}
-          >
-            Logout
-          </Button>
         </Space>
       </div>
 

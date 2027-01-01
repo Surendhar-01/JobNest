@@ -1,7 +1,6 @@
 """
 Live Job Scraper Module
 Directly scrapes real-time job listings from recruitment websites:
-- LinkedIn
 - Naukri
 - Instahyre
 - RemoteOK
@@ -326,7 +325,8 @@ def scrape_linkedin_jobs(keyword: str = "Software Engineer", location: str = "In
     Directly scrapes public job postings from LinkedIn without requiring authentication.
     Uses LinkedIn's public search portal.
     """
-    jobs = []
+    logger.warning("LinkedIn job collection is disabled by policy.")
+    return []
     headers = {
         "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/123.0.0.0 Safari/537.36",
         "Accept": "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
@@ -953,7 +953,7 @@ def get_jobs(
     Collects live job openings concurrently.
     """
     if not sources:
-        sources = ["LinkedIn", "Instahyre", "RemoteOK", "Arbeitnow", "Jobicy", "Remotive", "Naukri"]
+        sources = ["Instahyre", "RemoteOK", "Arbeitnow", "Jobicy", "Remotive", "Naukri"]
 
     if not keywords:
         keywords = ["Software Engineer", "Python Developer", "Full Stack Developer", "Data Scientist"]
@@ -963,8 +963,7 @@ def get_jobs(
         for src in sources:
             s_lower = src.lower()
             if "linkedin" in s_lower:
-                for kw in keywords[:2]:
-                    tasks.append(executor.submit(scrape_linkedin_jobs, kw, location, limit_per_source))
+                logger.warning("Ignoring LinkedIn source: LinkedIn job collection is disabled by policy.")
             elif "naukri" in s_lower:
                 for kw in keywords[:2]:
                     tasks.append(executor.submit(scrape_naukri_jobs, kw, location, limit_per_source))

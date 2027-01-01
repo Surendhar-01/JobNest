@@ -722,8 +722,19 @@ def dashboard(user: User):
     recommended_items = repo.all('recommendations', own(user), 'score.desc')
     resume_items = repo.select('resumes', own(user), 'created_at.desc', 1)
 
-    fields = ['full_name', 'department', 'degree', 'college', 'graduation_year', 'preferred_location', 'technical_skills', 'work_experience']
-    completion = round(100 * sum(bool(user.profile.get(f)) for f in fields) / len(fields))
+    # Count the actual profile sections. Registration pre-fills academic
+    # details, but those alone should not make the profile appear mostly done.
+    fields = [
+        'phone', 'photo_url', 'department', 'degree', 'college',
+        'graduation_year', 'current_location', 'preferred_location',
+        'preferred_job_type', 'expected_salary', 'technical_skills',
+        'soft_skills', 'certifications', 'projects', 'internship_experience',
+        'work_experience', 'experience_years',
+    ]
+    completed_fields = sum(bool(user.profile.get(field)) for field in fields)
+    if resume_items:
+        completed_fields += 1
+    completion = round(100 * completed_fields / (len(fields) + 1))
     dept = user.profile.get('department')
     all_jobs = jobs_all()
 

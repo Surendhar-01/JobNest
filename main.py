@@ -77,7 +77,7 @@ def get_canonical_departments():
 
 @app.get("/jobs")
 async def get_all_jobs(
-    source: Optional[str] = Query(None, description="Filter by portal: LinkedIn, Naukri, Instahyre, RemoteOK, Arbeitnow, Jobicy, Remotive"),
+    source: Optional[str] = Query(None, description="Filter by portal: Naukri, Instahyre, RemoteOK, Arbeitnow, Jobicy, Remotive"),
     search: Optional[str] = Query(None, description="Search query across job title, company, or skills"),
     location: Optional[str] = Query(None, description="Filter by job location"),
     department: Optional[str] = Query(None, description="Filter by academic department (14 departments)"),
@@ -147,7 +147,7 @@ async def get_all_jobs(
 @app.post("/refresh")
 @app.post("/scrape")
 async def manual_refresh(
-    sources: Optional[List[str]] = Query(None, description="Specific portals to scrape (e.g. ['LinkedIn', 'Instahyre'])")
+    sources: Optional[List[str]] = Query(None, description="Specific portals to scrape (e.g. ['Instahyre', 'Naukri'])")
 ):
     """
     Triggers an immediate live web scraping cycle directly against recruitment websites.

@@ -61,6 +61,7 @@ export function Signup() {
           email,
           password,
           options: {
+            emailRedirectTo: `${window.location.origin}/login`,
             data: {
               full_name: fullName,
               department,

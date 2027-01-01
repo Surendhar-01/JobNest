@@ -10,11 +10,13 @@ from app.scrapers.practice_scraper import PracticeScraper
 from app.scrapers.approved_api import ApprovedJSONAPI
 from app.scrapers.base_scraper import AccessDenied
 from app.services.cleaner import clean_jobs
-from app.services.jobs import invalidate_jobs_cache, is_full_time
+from app.services.jobs import invalidate_jobs_cache, is_full_time, is_linkedin_job
 
 def claim_collection(source_id):
     repo = Repository(privileged=True)
     source = repo.claim_scrape_source(source_id)
+    if is_linkedin_job(source):
+        raise HTTPException(403, 'LinkedIn job collection is disabled by policy')
 
     log = repo.write('scraping_logs', {'source_id': source_id, 'status': 'running'})[0]
     return source, log['id']
@@ -22,6 +24,8 @@ def claim_collection(source_id):
 def collect_claimed(source, log_id):
     repo = Repository(privileged=True)
     try:
+        if is_linkedin_job(source):
+            raise HTTPException(403, 'LinkedIn job collection is disabled by policy')
         if source['adapter'] == 'practice':
             if str(source['url']).rstrip('/') != PracticeScraper.source_url.rstrip('/'):
                 raise ValueError('Practice adapter URL must remain the approved practice source')
@@ -30,6 +34,13 @@ def collect_claimed(source, log_id):
             scraper = ApprovedJSONAPI(source)
 
         jobs = clean_jobs(scraper.scrape())
+        jobs = [
+            job for job in jobs
+            if not is_linkedin_job({
+                'source': job.source,
+                'application_url': job.application_url,
+            })
+        ]
         is_practice_source = source['adapter'] == 'practice'
         if not is_practice_source:
             jobs = [

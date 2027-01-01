@@ -116,7 +116,7 @@ export function Jobs() {
   const location = params.get('location') || ''
   const department = params.get('department') || ''
   const source = params.get('source') || ''
-  const jobType = params.get('job_type') || ''
+  const jobType = params.get('job_type') === 'Full-time' ? 'Full-time' : ''
   const workMode = params.get('work_mode') || ''
   const experience = params.get('experience') || ''
   const sort = params.get('sort') || 'date'
@@ -168,7 +168,7 @@ export function Jobs() {
         location: location || undefined,
         department: department || undefined,
         source: source || undefined,
-        job_type: jobType || undefined,
+        job_type: 'Full-time',
         work_mode: workMode || undefined,
         experience: experience ? parseFloat(experience) : undefined,
         sort,
@@ -200,11 +200,10 @@ export function Jobs() {
     if (location) count++
     if (department) count++
     if (source) count++
-    if (jobType) count++
     if (workMode) count++
     if (experience) count++
     return count
-  }, [q, location, department, source, jobType, workMode, experience])
+  }, [q, location, department, source, workMode, experience])
 
   const filterSidebarContent = (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 18 }}>
@@ -502,11 +501,6 @@ export function Jobs() {
             {department && (
               <Tag color="blue" closable onClose={() => updateParam('department', '')}>
                 Dept: {department}
-              </Tag>
-            )}
-            {jobType && (
-              <Tag color="purple" closable onClose={() => updateParam('job_type', '')}>
-                Type: {jobType}
               </Tag>
             )}
             {workMode && (

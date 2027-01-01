@@ -21,6 +21,4 @@ services:
         sync: false
       - key: ENABLE_SCHEDULER
         value: "false"
-      - key: ENABLE_LINKEDIN_SCRAPER
-        value: "false"
 

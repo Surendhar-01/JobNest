@@ -9,7 +9,7 @@ from fastapi import HTTPException
 from app.database.repository import Repository
 from app.models.job import Job
 from app.services import collection, jobs
-from app.services.jobs import is_full_time
+from app.services.jobs import is_full_time, is_linkedin_job
 from app.services.live_scraper import is_full_time_job
 
 
@@ -32,6 +32,19 @@ def test_full_time_requires_explicit_full_time_type(job_type, expected):
 
 
 @pytest.mark.parametrize(
+    'job',
+    [
+        {'source': 'https://www.linkedin.com'},
+        {'source': 'LinkedIn'},
+        {'application_url': 'https://linkedin.com/jobs/view/123'},
+        {'job_url': 'https://www.linkedin.com/jobs/view/456'},
+    ],
+)
+def test_linkedin_jobs_are_identified(job):
+    assert is_linkedin_job(job)
+
+
+@pytest.mark.parametrize(
     ('job', 'expected'),
     [
         ({'employment_type': 'Full-time'}, True),
@@ -43,6 +56,16 @@ def test_full_time_requires_explicit_full_time_type(job_type, expected):
 )
 def test_job_records_require_consistent_explicit_full_time_metadata(job, expected):
     assert is_full_time(job) is expected
+
+
+def test_job_type_filter_rejects_non_full_time_requests():
+    row = {
+        'title': 'Backend Engineer',
+        'job_type': 'Full-time',
+        'employment_type': 'FULL_TIME',
+    }
+    assert jobs.filter_rows([row], job_type='Full-time') == [row]
+    assert jobs.filter_rows([row], job_type='Part-time') == []
 
 
 def test_collection_persists_only_explicitly_full_time_jobs():

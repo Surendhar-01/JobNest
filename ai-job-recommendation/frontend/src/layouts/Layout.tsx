@@ -551,10 +551,9 @@ export function Layout() {
                   alignItems: 'center',
                   gap: 8,
                   cursor: 'pointer',
-                  padding: '4px 10px',
+                  padding: '0px 10px',
                   borderRadius: 10,
-                  background: '#f8fafc',
-                  border: '1px solid #e2e8f0',
+                  background: 'transparent',
                   transition: 'background 0.15s ease',
                 }}
                 title="View candidate profile"
