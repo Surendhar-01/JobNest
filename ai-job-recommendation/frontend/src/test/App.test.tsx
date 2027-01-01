@@ -68,16 +68,15 @@ describe('Frontend Application Test Suite', () => {
     ).toBeInTheDocument()
   })
 
-  it('renders Login Page with inputs and demo access pills', () => {
+  it('renders Login Page without public demo credentials', () => {
     renderWithProviders(<Login />, { route: '/login' })
 
     expect(screen.getByText(/Welcome back/i)).toBeInTheDocument()
     expect(screen.getByPlaceholderText(/you@university\.edu/i)).toBeInTheDocument()
     expect(screen.getByPlaceholderText(/••••••••/i)).toBeInTheDocument()
 
-    // Quick demo buttons
-    expect(screen.getByRole('button', { name: /Student Demo/i })).toBeInTheDocument()
-    expect(screen.getByRole('button', { name: /Admin Demo/i })).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: /Student Demo/i })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: /Admin Demo/i })).not.toBeInTheDocument()
     expect(screen.getByRole('button', { name: /Sign In/i })).toBeInTheDocument()
   })
 
@@ -91,8 +90,8 @@ describe('Frontend Application Test Suite', () => {
     expect(screen.getByPlaceholderText(/Repeat password/i)).toBeInTheDocument()
 
     // Department & Qualification selectors
-    expect(screen.getByDisplayValue('Computer Science')).toBeInTheDocument()
-    expect(screen.getByDisplayValue('B.Tech / B.E.')).toBeInTheDocument()
+    expect(screen.getByRole('combobox', { name: 'Department' })).toHaveValue('Computer Science & Engineering')
+    expect(screen.getByRole('combobox', { name: 'Qualification' })).toHaveValue('B.Tech')
     expect(screen.getByDisplayValue('2025')).toBeInTheDocument()
 
     // Terms agreement checkbox
@@ -131,6 +130,6 @@ describe('Frontend Application Test Suite', () => {
     expect(screen.getByText('TypeScript')).toBeInTheDocument()
     expect(screen.getByText(/88% relevance/i)).toBeInTheDocument()
     expect(screen.getByRole('link', { name: /View details/i })).toBeInTheDocument()
-    expect(screen.getByRole('link', { name: /Apply at source/i })).toBeInTheDocument()
+    expect(screen.getByRole('link', { name: /Apply on Recruitment Website/i })).toBeInTheDocument()
   })
 })

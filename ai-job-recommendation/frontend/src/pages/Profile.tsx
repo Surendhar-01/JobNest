@@ -77,7 +77,7 @@ export function Profile() {
       setGraduationYear(profile.graduation_year || 2025)
       setCurrentLocation(profile.current_location || 'KSR Kalvi Nagar, Tiruchengode')
       setPreferredLocation(profile.preferred_location || '')
-      setPreferredJobType(profile.preferred_job_type || 'Full-time')
+      setPreferredJobType('Full-time')
       setExpectedSalary(profile.expected_salary || null)
       setExperienceYears(profile.experience_years !== null && profile.experience_years !== undefined ? profile.experience_years : 0)
       setInternshipExperience(profile.internship_experience || '')
@@ -101,7 +101,7 @@ export function Profile() {
         graduation_year: graduationYear ? Number(graduationYear) : null,
         current_location: currentLocation || null,
         preferred_location: preferredLocation || null,
-        preferred_job_type: preferredJobType || null,
+        preferred_job_type: 'Full-time',
         expected_salary: expectedSalary !== null ? Number(expectedSalary) : null,
         experience_years: experienceYears !== null ? Number(experienceYears) : 0,
         technical_skills: technicalSkills,
@@ -258,13 +258,20 @@ export function Profile() {
                 onChange={(val) => setDepartment(val)}
                 style={{ width: '100%', borderRadius: 8 }}
                 options={[
-                  { label: 'Computer Science', value: 'Computer Science' },
+                  { label: 'Computer Science & Engineering', value: 'Computer Science & Engineering' },
                   { label: 'Information Technology', value: 'Information Technology' },
-                  { label: 'Electrical Engineering', value: 'Electrical Engineering' },
+                  { label: 'Artificial Intelligence & Data Science', value: 'Artificial Intelligence & Data Science' },
+                  { label: 'Artificial Intelligence & Machine Learning', value: 'Artificial Intelligence & Machine Learning' },
+                  { label: 'Electronics & Communication Engineering', value: 'Electronics & Communication Engineering' },
+                  { label: 'Electrical & Electronics Engineering', value: 'Electrical & Electronics Engineering' },
+                  { label: 'VLSI Design & Technology', value: 'VLSI Design & Technology' },
                   { label: 'Mechanical Engineering', value: 'Mechanical Engineering' },
+                  { label: 'Mechatronics Engineering', value: 'Mechatronics Engineering' },
                   { label: 'Civil Engineering', value: 'Civil Engineering' },
-                  { label: 'Business Administration', value: 'Business Administration' },
-                  { label: 'Data Science', value: 'Data Science' },
+                  { label: 'Biotechnology', value: 'Biotechnology' },
+                  { label: 'Food Technology', value: 'Food Technology' },
+                  { label: 'Textile Technology', value: 'Textile Technology' },
+                  { label: 'Master of Business Administration', value: 'Master of Business Administration' },
                   { label: 'Other', value: 'Other' },
                 ]}
               />
@@ -401,14 +408,11 @@ export function Profile() {
               <Text strong style={{ display: 'block', marginBottom: 6 }}>Preferred Job Type</Text>
               <Select
                 size="large"
-                value={preferredJobType}
-                onChange={(val) => setPreferredJobType(val)}
+                value="Full-time"
+                disabled
                 style={{ width: '100%', borderRadius: 8 }}
                 options={[
-                  { label: 'Full-time', value: 'Full-time' },
-                  { label: 'Internship', value: 'Internship' },
-                  { label: 'Part-time', value: 'Part-time' },
-                  { label: 'Contract', value: 'Contract' },
+                  { label: 'Full-time Only', value: 'Full-time' },
                 ]}
               />
             </Col>
@@ -441,7 +445,7 @@ export function Profile() {
                 rows={3}
                 value={workExperience}
                 onChange={(e) => setWorkExperience(e.target.value)}
-                placeholder="Highlight recent internships, capstone projects, hackathons, or freelance contributions..."
+                placeholder="Highlight recent work experience, capstone projects, hackathons, or technical achievements..."
                 style={{ borderRadius: 8 }}
               />
             </Col>

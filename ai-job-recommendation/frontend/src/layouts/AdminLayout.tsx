@@ -68,7 +68,7 @@ export function AdminLayout() {
         onCollapse={setCollapsed}
       >
         <div className={`admin-brand ${collapsed ? 'is-collapsed' : ''}`}>
-          <img src="/ksrct_emblem.png" alt="" />
+          <img src="/ksrct_emblem.webp" alt="" />
           {!collapsed && (
             <div>
               <div className="admin-brand-name">JobNest<span>.</span></div>

@@ -147,12 +147,14 @@ export function SavedJobs() {
                       display: 'flex',
                       flexDirection: 'column',
                     }}
-                    bodyStyle={{
-                      padding: 22,
-                      display: 'flex',
-                      flexDirection: 'column',
-                      justifyContent: 'space-between',
-                      flex: 1,
+                    styles={{
+                      body: {
+                        padding: 22,
+                        display: 'flex',
+                        flexDirection: 'column',
+                        justifyContent: 'space-between',
+                        flex: 1,
+                      },
                     }}
                   >
                     <div>

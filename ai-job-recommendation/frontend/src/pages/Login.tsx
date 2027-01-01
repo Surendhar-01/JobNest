@@ -1,31 +1,36 @@
-import { useState } from 'react'
+import { useState, useEffect } from 'react'
 import { Link, useNavigate, useLocation } from 'react-router-dom'
-import { Card, Form, Input, Button, Typography, Space, Divider } from 'antd'
+import { Card, Input, Button, Typography } from 'antd'
 import {
   CompassOutlined,
   MailOutlined,
   LockOutlined,
   ArrowRightOutlined,
-  UserOutlined,
-  SafetyCertificateOutlined,
 } from '@ant-design/icons'
 import { toast } from 'sonner'
 import { supabase } from '../services/supabase'
 import { api, errorMessage } from '../services/api'
 import { useAuth } from '../contexts/AuthContext'
 
-const { Title, Text, Paragraph } = Typography
+const { Title, Text } = Typography
 
 export function Login() {
   const navigate = useNavigate()
   const location = useLocation()
-  const { refresh } = useAuth()
+  const { session, profile, refresh } = useAuth()
 
   const [email, setEmail] = useState('')
   const [password, setPassword] = useState('')
   const [loading, setLoading] = useState(false)
 
-  const from = (location.state as any)?.from || '/dashboard'
+  const from = (location.state as any)?.from || (profile?.role === 'admin' ? '/admin' : '/dashboard')
+
+  // If users are already logged in, redirect them to their dashboard without asking them to log in again
+  useEffect(() => {
+    if (session) {
+      navigate(from, { replace: true })
+    }
+  }, [session, from, navigate])
 
   async function handleLogin(e?: React.FormEvent) {
     if (e) e.preventDefault()
@@ -53,39 +58,6 @@ export function Login() {
     }
   }
 
-  // Quick Demo Access for Testing & Grading
-  async function handleDemoLogin(role: 'student' | 'admin') {
-    setLoading(true)
-    const demoEmail = role === 'admin' ? 'admin@pathfinder.io' : 'alex.student@pathfinder.io'
-    const demoPass = 'DemoPassword123!'
-
-    try {
-      if (supabase) {
-        const { error } = await supabase.auth.signInWithPassword({ email: demoEmail, password: demoPass })
-        if (error) {
-          await supabase.auth.signUp({
-            email: demoEmail,
-            password: demoPass,
-            options: { data: { full_name: role === 'admin' ? 'Admin Officer' : 'Alex Student', role } },
-          })
-          await supabase.auth.signInWithPassword({ email: demoEmail, password: demoPass })
-        }
-      } else {
-        const res = await api.post('/auth/demo-login', { role })
-        localStorage.setItem('pathfinder_token', res.data.token)
-        localStorage.setItem('pathfinder_user', JSON.stringify(res.data.user))
-      }
-
-      await refresh()
-      toast.success(`Logged in as ${role === 'admin' ? 'Administrator' : 'Student'}!`)
-      navigate(role === 'admin' ? '/admin' : '/dashboard', { replace: true })
-    } catch (err) {
-      toast.error(errorMessage(err))
-    } finally {
-      setLoading(false)
-    }
-  }
-
   return (
     <div style={{ minHeight: '80vh', display: 'flex', alignItems: 'center', justifyContent: 'center', padding: '48px 16px' }}>
       <Card
@@ -97,12 +69,12 @@ export function Login() {
           boxShadow: '0 10px 25px -5px rgba(0, 0, 0, 0.05)',
           background: '#ffffff',
         }}
-        bodyStyle={{ padding: 32 }}
+        styles={{ body: { padding: 32 } }}
       >
         <div style={{ textAlign: 'center', marginBottom: 28 }}>
           <div style={{ display: 'flex', justifyContent: 'center', alignItems: 'center', marginBottom: 14 }}>
             <img
-              src="/ksrct_logo.png"
+              src="/ksrct_logo.webp"
               alt="K.S. Rangasamy College of Technology"
               style={{
                 height: 48,
@@ -123,31 +95,6 @@ export function Login() {
           <Text type="secondary" style={{ fontSize: 13 }}>
             Sign in to access your recommendations and applications
           </Text>
-        </div>
-
-        {/* Demo Quick-Login Box */}
-        <div style={{ background: '#f8fafc', padding: '12px 14px', borderRadius: 12, border: '1px solid #e2e8f0', marginBottom: 24, textAlign: 'center' }}>
-          <span style={{ fontSize: 11, fontWeight: 700, color: '#64748b', textTransform: 'uppercase', letterSpacing: '0.05em', display: 'block', marginBottom: 8 }}>
-            Quick One-Click Demo Access
-          </span>
-          <div style={{ display: 'flex', gap: 8 }}>
-            <Button
-              disabled={loading}
-              onClick={() => handleDemoLogin('student')}
-              icon={<UserOutlined style={{ color: '#2563eb' }} />}
-              style={{ flex: 1, borderRadius: 8, fontSize: 12, fontWeight: 600 }}
-            >
-              Student Demo
-            </Button>
-            <Button
-              disabled={loading}
-              onClick={() => handleDemoLogin('admin')}
-              icon={<SafetyCertificateOutlined style={{ color: '#4f46e5' }} />}
-              style={{ flex: 1, borderRadius: 8, fontSize: 12, fontWeight: 600 }}
-            >
-              Admin Demo
-            </Button>
-          </div>
         </div>
 
         <form onSubmit={handleLogin}>

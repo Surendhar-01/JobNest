@@ -39,7 +39,7 @@ import {
   LaptopOutlined,
   TeamOutlined,
 } from '@ant-design/icons'
-import { get, api, errorMessage } from '../services/api'
+import { get, api, errorMessage, LONG_REQUEST_TIMEOUT_MS, UPLOAD_REQUEST_TIMEOUT_MS } from '../services/api'
 import type { Resume as ResumeType } from '../types'
 
 const { Title, Text, Paragraph } = Typography
@@ -94,6 +94,7 @@ export function Resume() {
       setUploadProgress(25)
       const res = await api.post<ResumeType>('/resumes/upload', formData, {
         headers: { 'Content-Type': 'multipart/form-data' },
+        timeout: UPLOAD_REQUEST_TIMEOUT_MS,
         onUploadProgress: (progressEvent) => {
           if (progressEvent.total) {
             setUploadProgress(Math.round((progressEvent.loaded * 80) / progressEvent.total))
@@ -103,7 +104,11 @@ export function Resume() {
 
       // Trigger automatic AI analysis
       setUploadProgress(90)
-      const analyzed = await api.post<ResumeType>('/resumes/analyze', { resume_id: res.data.id })
+      const analyzed = await api.post<ResumeType>(
+        '/resumes/analyze',
+        { resume_id: res.data.id },
+        { timeout: LONG_REQUEST_TIMEOUT_MS }
+      )
       setUploadProgress(100)
       return analyzed.data
     },
@@ -143,7 +148,7 @@ export function Resume() {
   const reviewMutation = useMutation({
     mutationFn: async () => {
       if (!resume) return
-      return api.put('/resumes/analysis', {
+      return api.put('/resume/profile', {
         resume_id: resume.id,
         full_name: editFullName,
         college: editCollege,
@@ -245,9 +250,17 @@ export function Resume() {
             AI Resume Analyzer & Complete Information Parser
           </Title>
           <Text type="secondary" style={{ fontSize: 13 }}>
-            Deep Groq LLM extraction for candidate demographics, academic qualifications, skills, experience, projects, and credentials.
+            When Groq is configured, up to 15,000 characters of extracted resume text are sent to Groq for analysis. Otherwise, extraction uses local rules.
           </Text>
         </div>
+        <Button
+          type="default"
+          icon={<ThunderboltFilled style={{ color: '#2563eb' }} />}
+          onClick={() => navigate('/resume-improvement')}
+          style={{ borderRadius: 10, fontWeight: 600 }}
+        >
+          AI Resume Improvement Coach →
+        </Button>
 
         {analysis && (
           <Button
@@ -289,7 +302,7 @@ export function Resume() {
               {uploadMutation.isPending ? 'Extracting Resume Intelligence...' : 'Click or drag resume file to upload'}
             </Title>
             <Paragraph type="secondary" style={{ fontSize: 13, marginBottom: 12 }}>
-              Supports official PDF and DOCX formats (Max limit: 10 MB). Groq AI automatically extracts all candidate details with zero data loss.
+              PDF and DOCX files up to 10 MB are stored with your account. If Groq is configured, up to 15,000 characters of extracted resume text are sent to it for analysis. Review the extracted results before using them.
             </Paragraph>
 
             {uploadProgress !== null ? (
@@ -657,8 +670,27 @@ export function Resume() {
                 />
               ) : (
                 <Paragraph italic style={{ fontSize: 13, color: '#334155', background: '#f8fafc', padding: 14, borderRadius: 10, border: '1px solid #e2e8f0', margin: 0 }}>
-                  "{analysis.summary || 'Not provided'}"
+                  "{analysis.professional_summary || analysis.summary || 'Not provided'}"
                 </Paragraph>
+              )}
+              {((analysis.programming_languages || []).length > 0 ||
+                (analysis.frameworks || []).length > 0 ||
+                (analysis.tools_and_technologies || []).length > 0 ||
+                (analysis.career_interests || []).length > 0) && (
+                <div style={{ marginTop: 14, display: 'flex', flexWrap: 'wrap', gap: 8 }}>
+                  {(analysis.programming_languages || []).map((item) => (
+                    <Tag key={`lang-${item}`} color="geekblue">Lang: {item}</Tag>
+                  ))}
+                  {(analysis.frameworks || []).map((item) => (
+                    <Tag key={`fw-${item}`} color="purple">Framework: {item}</Tag>
+                  ))}
+                  {(analysis.tools_and_technologies || []).map((item) => (
+                    <Tag key={`tool-${item}`} color="cyan">Tool: {item}</Tag>
+                  ))}
+                  {(analysis.career_interests || []).map((item) => (
+                    <Tag key={`int-${item}`} color="green">Interest: {item}</Tag>
+                  ))}
+                </div>
               )}
             </Card>
 

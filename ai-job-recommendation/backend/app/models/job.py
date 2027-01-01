@@ -13,6 +13,7 @@ class Job(BaseModel):
     experience: str | None = None
     salary: str | None = None
     job_type: str | None = None
+    employment_type: str | None = None
     posted_date: date | None = None
     application_url: str | None = None
     source: str

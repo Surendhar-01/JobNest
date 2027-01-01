@@ -52,11 +52,37 @@ alter table public.jobs add column if not exists work_mode text;
 alter table public.jobs add column if not exists experience_min numeric;
 alter table public.jobs add column if not exists salary_min numeric;
 alter table public.jobs add column if not exists salary_max numeric;
+alter table public.jobs add column if not exists employment_type text;
+alter table public.jobs add column if not exists company_logo text;
+alter table public.jobs add column if not exists preferred_skills text[] not null default '{}';
+alter table public.jobs add column if not exists expiry_date date;
 alter table public.jobs add column if not exists is_active boolean not null default true;
 alter table public.jobs add column if not exists is_demo boolean not null default false;
 alter table public.jobs add column if not exists created_at timestamptz not null default now();
 alter table public.jobs add column if not exists updated_at timestamptz not null default now();
 update public.jobs set is_demo=true where source='https://realpython.github.io/fake-jobs/';
+-- Enforce FULL_TIME only: deactivate demo, unknown-type, and non-full-time records without deleting unrelated user data.
+update public.jobs
+set is_active=false
+where is_demo=true
+   or coalesce(job_type,'') !~* '^(full[-_ ]?time|fulltime)$'
+   or coalesce(title,'') ~* '\y(intern|internship|part[-_ ]?time|freelance|contract|contractor|temporary|apprentice|apprenticeship|graduate trainee|stipend)\y';
+update public.jobs
+set employment_type='FULL_TIME', job_type='Full-time'
+where is_active=true
+  and is_demo=false
+  and coalesce(job_type,'') ~* '^(full[-_ ]?time|fulltime)$';
+create or replace function public.enforce_full_time_job() returns trigger language plpgsql set search_path=public as $$
+begin
+ if coalesce(new.is_active,true) and not coalesce(new.is_demo,false) then
+  if coalesce(new.employment_type,'') <> 'FULL_TIME' or coalesce(new.job_type,'') !~* '^(full[-_ ]?time|fulltime)$' then
+   raise exception 'Only FULL_TIME jobs are permitted on this platform';
+  end if;
+ end if;
+ return new;
+end $$;
+drop trigger if exists jobs_enforce_full_time on public.jobs;
+create trigger jobs_enforce_full_time before insert or update on public.jobs for each row execute function public.enforce_full_time_job();
 
 create table if not exists public.user_skills (
  id uuid primary key default gen_random_uuid(), user_id uuid not null references public.profiles(id) on delete cascade,
@@ -83,15 +109,49 @@ create table if not exists public.saved_jobs (
 create table if not exists public.applications (
  id uuid primary key default gen_random_uuid(), user_id uuid not null references public.profiles(id) on delete cascade,
  job_id uuid not null references public.jobs(id) on delete cascade,
- status text not null default 'Applied' check(status in ('Saved','Applied','Interview','Offer','Rejected')),
+ status text not null default 'Applied' check(status in ('Saved','Applied','Interview','Offer','Selected','Rejected')),
  notes text not null default '', history jsonb not null default '[]',
  created_at timestamptz not null default now(), updated_at timestamptz not null default now(), unique(user_id,job_id)
 );
+alter table public.applications drop constraint if exists applications_status_check;
+alter table public.applications add constraint applications_status_check check(status in ('Saved','Applied','Interview','Offer','Selected','Rejected'));
 create table if not exists public.recommendations (
  id uuid primary key default gen_random_uuid(), user_id uuid not null references public.profiles(id) on delete cascade,
  job_id uuid not null references public.jobs(id) on delete cascade,
  score numeric not null check(score between 0 and 100), explanation jsonb not null,
  created_at timestamptz not null default now(), updated_at timestamptz not null default now(), unique(user_id,job_id)
+);
+create table if not exists public.chat_conversations (
+ id uuid primary key default gen_random_uuid(),
+ user_id uuid not null references public.profiles(id) on delete cascade,
+ title text not null default 'New Career Chat',
+ created_at timestamptz not null default now(),
+ updated_at timestamptz not null default now()
+);
+
+create table if not exists public.chat_messages (
+ id uuid primary key default gen_random_uuid(),
+ conversation_id uuid not null references public.chat_conversations(id) on delete cascade,
+ user_id uuid not null references public.profiles(id) on delete cascade,
+ role text not null check(role in ('user','assistant')),
+ message text not null,
+ metadata jsonb not null default '{}',
+ created_at timestamptz not null default now(),
+ updated_at timestamptz not null default now()
+);
+
+create table if not exists public.skill_gap_analysis (
+ id uuid primary key default gen_random_uuid(),
+ user_id uuid not null references public.profiles(id) on delete cascade,
+ job_id uuid references public.jobs(id) on delete set null,
+ target_role text not null,
+ existing_skills text[] not null default '{}',
+ matching_skills text[] not null default '{}',
+ missing_skills text[] not null default '{}',
+ learning_roadmap jsonb not null default '[]',
+ explanation text not null default '',
+ created_at timestamptz not null default now(),
+ updated_at timestamptz not null default now()
 );
 create table if not exists public.scraping_sources (
  id text primary key, name text not null, url text not null unique, permission_url text not null,
@@ -121,7 +181,7 @@ create table if not exists public.admin_activity_logs (
 create or replace function public.touch_updated_at() returns trigger language plpgsql as $$
 begin new.updated_at=now(); return new; end $$;
 do $$ declare t text; begin
- foreach t in array array['profiles','user_skills','jobs','job_skills','resumes','saved_jobs','applications','recommendations','scraping_sources','scraping_logs','admin_activity_logs'] loop
+ foreach t in array array['profiles','user_skills','jobs','job_skills','resumes','saved_jobs','applications','recommendations','chat_conversations','chat_messages','skill_gap_analysis','scraping_sources','scraping_logs','admin_activity_logs'] loop
   execute format('alter table public.%I enable row level security',t);
   execute format('drop trigger if exists touch_updated_at on public.%I',t);
   execute format('create trigger touch_updated_at before update on public.%I for each row execute function public.touch_updated_at()',t);
@@ -136,17 +196,23 @@ grant select on public.profiles to authenticated;
 grant update(full_name,phone,photo_url,department,degree,college,graduation_year,current_location,preferred_location,preferred_job_type,expected_salary,technical_skills,soft_skills,certifications,projects,internship_experience,work_experience,experience_years) on public.profiles to authenticated;
 
 drop policy if exists jobs_read on public.jobs;
-create policy jobs_read on public.jobs for select to anon,authenticated using(is_active or public.is_admin());
+create policy jobs_read on public.jobs for select to anon,authenticated using(
+ (is_active and not is_demo and employment_type='FULL_TIME' and job_type ~* '^(full[-_ ]?time|fulltime)$')
+ or public.is_admin()
+);
 drop policy if exists jobs_admin on public.jobs;
 create policy jobs_admin on public.jobs for all to authenticated using(public.is_admin()) with check(public.is_admin());
 grant select on public.jobs to anon,authenticated;
 grant insert,update,delete on public.jobs to authenticated;
 drop policy if exists job_skills_read on public.job_skills;
-create policy job_skills_read on public.job_skills for select to anon,authenticated using(exists(select 1 from public.jobs j where j.id=job_id and j.is_active));
+create policy job_skills_read on public.job_skills for select to anon,authenticated using(exists(
+ select 1 from public.jobs j where j.id=job_id and j.is_active and not j.is_demo
+ and j.employment_type='FULL_TIME' and j.job_type ~* '^(full[-_ ]?time|fulltime)$'
+));
 grant select on public.job_skills to anon,authenticated;
 
 do $$ declare t text; begin
- foreach t in array array['user_skills','resumes','saved_jobs','applications','recommendations'] loop
+ foreach t in array array['user_skills','resumes','saved_jobs','applications','recommendations','chat_conversations','chat_messages','skill_gap_analysis'] loop
   execute format('drop policy if exists owner_access on public.%I',t);
   execute format('create policy owner_access on public.%I for all to authenticated using(user_id=auth.uid()) with check(user_id=auth.uid())',t);
   execute format('grant select,insert,update,delete on public.%I to authenticated',t);
@@ -157,6 +223,22 @@ do $$ declare t text; begin
   execute format('grant select,insert,update,delete on public.%I to authenticated',t);
  end loop;
 end $$;
+drop policy if exists owner_access on public.chat_messages;
+create policy owner_access on public.chat_messages for all to authenticated
+using (
+ user_id=auth.uid()
+ and exists (
+  select 1 from public.chat_conversations c
+  where c.id=chat_messages.conversation_id and c.user_id=auth.uid()
+ )
+)
+with check (
+ user_id=auth.uid()
+ and exists (
+  select 1 from public.chat_conversations c
+  where c.id=chat_messages.conversation_id and c.user_id=auth.uid()
+ )
+);
 grant all on all tables in schema public to service_role;
 
 create index if not exists jobs_location_idx on public.jobs(location);
@@ -168,6 +250,9 @@ create index if not exists resumes_user_idx on public.resumes(user_id,created_at
 create index if not exists saved_user_idx on public.saved_jobs(user_id);
 create index if not exists applications_user_idx on public.applications(user_id);
 create index if not exists recommendations_user_idx on public.recommendations(user_id,score desc);
+create index if not exists chat_conversations_user_idx on public.chat_conversations(user_id,updated_at desc);
+create index if not exists chat_messages_conv_idx on public.chat_messages(conversation_id,created_at asc);
+create index if not exists skill_gap_user_idx on public.skill_gap_analysis(user_id,created_at desc);
 create index if not exists scraping_logs_source_idx on public.scraping_logs(source_id,started_at desc);
 
 -- Atomic claim enforces cooldown across API workers and the scheduler.

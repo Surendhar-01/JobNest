@@ -40,19 +40,6 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       }
       setError(null)
     } catch (e) {
-      // Check if local token exists
-      const localToken = localStorage.getItem('pathfinder_token')
-      if (localToken) {
-        try {
-          const p = await get<Profile>('/users/me')
-          setProfile(p)
-          setSession({ user: { id: p.id, email: p.email } })
-          setError(null)
-          return
-        } catch {
-          // Token expired or server unreachable
-        }
-      }
       setError(e instanceof Error ? e.message : 'Profile unavailable')
     }
   }
@@ -120,11 +107,14 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }, [cache])
 
   useEffect(() => {
-    if (session) {
+    if (session && !profile) {
       let alive = true
       get<Profile>('/users/me')
         .then((p) => {
-          if (alive) setProfile(p)
+          if (alive) {
+            setProfile(p)
+            setError(null)
+          }
         })
         .catch(() => {
           if (alive) setError('Profile unavailable. Check backend connection.')
@@ -133,7 +123,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         alive = false
       }
     }
-  }, [session])
+  }, [session, profile])
 
   async function logout() {
     if (supabase) {

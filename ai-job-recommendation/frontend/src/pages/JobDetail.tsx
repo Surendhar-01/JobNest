@@ -174,7 +174,7 @@ export function JobDetail() {
           marginBottom: 24,
           boxShadow: '0 1px 3px rgba(0,0,0,0.03)',
         }}
-        bodyStyle={{ padding: 28 }}
+        styles={{ body: { padding: 28 } }}
       >
         <Row gutter={[24, 24]} align="middle" justify="space-between">
           <Col xs={24} md={16}>
@@ -286,7 +286,7 @@ export function JobDetail() {
             marginBottom: 24,
             background: 'linear-gradient(135deg, #f0f7ff 0%, #f8fafc 100%)',
           }}
-          bodyStyle={{ padding: 24 }}
+          styles={{ body: { padding: 24 } }}
         >
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 20, flexWrap: 'wrap', gap: 12 }}>
             <Space align="center">

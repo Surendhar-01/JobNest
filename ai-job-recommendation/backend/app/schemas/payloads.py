@@ -15,7 +15,7 @@ class ProfileUpdate(StrictModel):
     graduation_year: int | None = Field(None, ge=1950, le=2100)
     current_location: str | None = Field(None, max_length=150)
     preferred_location: str | None = Field(None, max_length=150)
-    preferred_job_type: str | None = Field(None, max_length=60)
+    preferred_job_type: Literal['Full-time'] | None = 'Full-time'
     expected_salary: float | None = Field(None, ge=0)
     technical_skills: list[str] = Field(default_factory=list, max_length=100)
     soft_skills: list[str] = Field(default_factory=list, max_length=100)
@@ -29,11 +29,11 @@ class JobReference(StrictModel):
     job_id: UUID
 
 class ApplicationCreate(JobReference):
-    status: Literal['Saved','Applied','Interview','Offer','Rejected'] = 'Applied'
+    status: Literal['Saved','Applied','Interview','Offer','Selected','Rejected'] = 'Applied'
     notes: str = Field('', max_length=5000)
 
 class ApplicationUpdate(StrictModel):
-    status: Literal['Saved','Applied','Interview','Offer','Rejected']
+    status: Literal['Saved','Applied','Interview','Offer','Selected','Rejected']
     notes: str = Field('', max_length=5000)
 
 class ResumeReference(StrictModel):
@@ -63,7 +63,13 @@ class ResumeReview(ResumeReference):
     projects: list[str] = Field(default_factory=list, max_length=100)
     certifications: list[str] = Field(default_factory=list, max_length=100)
     achievements: list[str] = Field(default_factory=list, max_length=100)
+    degree: str = Field('Not provided', max_length=120)
+    programming_languages: list[str] = Field(default_factory=list, max_length=100)
+    frameworks: list[str] = Field(default_factory=list, max_length=100)
+    tools_and_technologies: list[str] = Field(default_factory=list, max_length=100)
+    career_interests: list[str] = Field(default_factory=list, max_length=50)
     summary: str = Field('', max_length=5000)
+    professional_summary: str | None = Field(None, max_length=5000)
 
 class SourceUpdate(StrictModel):
     name: str = Field(min_length=1,max_length=150)
@@ -106,3 +112,48 @@ class ScrapeRequest(StrictModel):
 class UserManage(StrictModel):
     role: Literal['student','admin'] | None = None
     is_active: bool | None = None
+
+class ChatRequest(StrictModel):
+    message: str = Field(min_length=1, max_length=4000)
+    use_web_search: bool = False
+
+
+class JobWebSearchRequest(StrictModel):
+    query: str = Field(min_length=2, max_length=500)
+    save: bool = False
+    verify_links: bool = False
+
+
+class JobSearchRequest(StrictModel):
+    q: str | None = Field(None, max_length=200)
+    title: str | None = Field(None, max_length=200)
+    company: str | None = Field(None, max_length=200)
+    location: str | None = Field(None, max_length=200)
+    skills: str | None = Field(None, max_length=200)
+    department: str | None = Field(None, max_length=200)
+    experience: float | None = Field(None, ge=0)
+    work_mode: Literal['Remote', 'Hybrid', 'On-site'] | None = None
+    salary_min: float | None = Field(None, ge=0)
+    source: str | None = Field(None, max_length=200)
+    sort: Literal['date', 'title', 'salary'] = 'date'
+    page: int = Field(1, ge=1)
+    page_size: int = Field(12, ge=1, le=100)
+
+
+class ChatConversationCreate(StrictModel):
+    title: str | None = Field(None, max_length=120)
+
+
+class ChatMessageCreate(StrictModel):
+    conversation_id: UUID | None = None
+    message: str = Field(min_length=1, max_length=4000)
+    use_web_search: bool = False
+
+
+class SkillGapRequest(StrictModel):
+    job_id: UUID | None = None
+    target_role: str | None = Field(None, max_length=200)
+
+
+class ResumeImproveRequest(ResumeReference):
+    target_role: str | None = Field(None, max_length=200)

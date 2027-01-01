@@ -35,9 +35,9 @@ Pathfinder goes beyond traditional keyword search engines by combining **spaCy n
 ### Dual-Mode Persistence Architecture
 The platform features an intelligent dual-mode repository:
 1. **Cloud Mode (Supabase):** Set `SUPABASE_URL` and `SUPABASE_ANON_KEY` in `backend/.env` and `frontend/.env` to connect to Supabase PostgreSQL, row-level security (RLS), and bucket storage.
-2. **Local / Offline Mode (Default):** Runs immediately without external credentials! Uses a persistent SQLite database (`backend/data/app.db`), local resume storage (`backend/data/resumes/`), and local JWT authentication.
+2. **Local / Offline Mode:** Uses SQLite (`backend/data/app.db`), local resume storage (`backend/data/resumes/`), and local authentication. Set `JWT_SECRET` to a private value of at least 32 characters before using local authentication. No jobs are scraped or seeded automatically.
 
-For an existing Supabase database, re-apply `database/schema.sql` before using the updated admin console. The script adds account activation and collection insert/update counters idempotently. SQLite applies these columns automatically at startup.
+For an existing Supabase database, review and apply `database/schema.sql` before using the updated admin console. SQLite applies additive schema changes at startup; it does not delete user recommendations or scrape external sites during initialization.
 
 ---
 
@@ -83,19 +83,20 @@ $$\text{Relevance Score} = w_1 S_{\text{semantic}} + w_2 S_{\text{skills}} + w_3
 
 > **Fairness & Transparency Notice:** Match scores are system-generated relevance metrics designed to guide candidate discovery and highlight skill gaps, not a guarantee or prediction of hiring.
 
+### AI Data Processing
+- When `GROQ_API_KEY` is configured, resume analysis sends up to the first 15,000 characters of extracted resume text to Groq. Without the key, resume analysis uses local rule-based extraction.
+- Other Groq-assisted features may send relevant user prompts, profile/resume analysis, and job context to Groq. Uploaded resume files and extracted analysis are stored in the configured Supabase or local storage.
+- Operators must review their Groq/Supabase processing terms, retention settings, and institutional privacy requirements before enabling these integrations. No external AI or database integration was exercised during this audit.
+
 ---
 
-## 4. Web Scraping & Data Pipeline
+## 4. Job Source & Data Pipeline
 
-- **Authorized Practice Source:** Initial scraper gathers 100 practice jobs from `https://realpython.github.io/fake-jobs/` using Requests and BeautifulSoup4.
-- **Ethical Safeguards:**
-  - Strict compliance with `robots.txt` and domain terms.
-  - Rate limiting (polite 1-second delay between requests).
-  - Explicit `User-Agent` headers.
-  - Direct application links linking back to original sources.
-- **Data Normalization:** Automatic parsing of job titles, companies, locations, clean markdown descriptions, departments, and skill tags.
-- **Deduplication:** Enforces unique constraint on `(source, source_job_id)`.
-- **Scheduled Updates:** Configurable background synchronization using APScheduler.
+- Job listings are collected only through administrator-configured sources marked enabled and permitted.
+- The supported API adapter restricts requests to the configured source origin, does not follow redirects, and stops on access denial or rate limiting.
+- Listings without an explicit full-time employment type are rejected. Practice-source records remain inactive demo data and are not shown to job seekers.
+- Public job browsing and SQLite initialization do not initiate scraping. Collection runs are started from the protected admin console or its configured scheduler.
+- Source permissions and current integrations must be verified by the operator; no live source was contacted during this code audit.
 
 ---
 
@@ -151,8 +152,8 @@ $$\text{Relevance Score} = w_1 S_{\text{semantic}} + w_2 S_{\text{skills}} + w_3
    ```
    *(If creating a new virtual environment: `python -m venv .venv` then `pip install -r requirements.txt`)*
 
-3. Verify environment configuration:
-   A default `.env` file is already created. To use Supabase, fill in `SUPABASE_URL` and `SUPABASE_ANON_KEY`.
+3. Configure the environment:
+   Copy `.env.example` to `.env`. For local authentication, set a private `JWT_SECRET` of at least 32 characters. To use Supabase, set its URL and keys in the deployment environment; never commit `.env` files.
 
 4. Start the FastAPI development server:
    ```powershell
@@ -175,7 +176,9 @@ $$\text{Relevance Score} = w_1 S_{\text{semantic}} + w_2 S_{\text{skills}} + w_3
    npm install
    ```
 
-3. Start the Vite development server:
+3. Configure `frontend/.env` from `.env.example`. `VITE_API_URL` must point to the deployed backend API and end in `/api`; `http://127.0.0.1:8001/api` is for local development only.
+
+4. Start the Vite development server:
    ```powershell
    npm run dev
    ```
@@ -183,42 +186,31 @@ $$\text{Relevance Score} = w_1 S_{\text{semantic}} + w_2 S_{\text{skills}} + w_3
 
 ---
 
-## 7. Demo Credentials
+## 7. Demo Login
 
-For quick evaluation and grading, one-click demo login buttons are available on the Login page (`/login`):
-
-| Role | Email | Password |
-| :--- | :--- | :--- |
-| **Student / Seeker** | `alex.student@pathfinder.io` | `DemoPassword123!` |
-| **Administrator** | `admin@pathfinder.io` | `DemoPassword123!` |
+Demo login and seeded demo accounts are disabled by default. `ENABLE_DEMO_LOGIN=true` is for isolated local evaluation only and must not be enabled in a deployed environment.
 
 ---
 
 ## 8. Running Automated Tests
 
 ### Backend Tests (pytest)
-Runs 7 comprehensive integration tests covering health checks, job filtering, student/admin authentication, AI recommendations, saved jobs & application tracking, resume upload & NLP extraction, and scraping triggers:
+The backend tests use temporary SQLite and resume-storage paths. Do not remove that isolation or point tests at a real Supabase project or user database:
 ```powershell
 cd backend
 .\.venv\Scripts\pytest -v tests/test_api_workflows.py
 ```
-**Status:** `7 passed in 19.97s`
-
 ### Frontend Tests (Vitest)
 Runs unit and component tests verifying the Landing page hero, search bar, FAQ accordion, Login/Signup forms, and JobCard rendering:
 ```powershell
 cd frontend
 npm test
 ```
-**Status:** `5 passed in 10.14s`
-
 ### Production Build Verification
 ```powershell
 cd frontend
 npm run build
 ```
-**Status:** `Build succeeded (0 TypeScript errors)`
-
 ---
 
 ## 9. API Reference Summary
@@ -226,7 +218,7 @@ npm run build
 ### Authentication
 - `POST /api/auth/signup` - Register new student account
 - `POST /api/auth/login` - Authenticate and receive JWT
-- `POST /api/auth/demo-login` - Instant student or admin demo session
+- `POST /api/auth/demo-login` - Optional local-only demo session; disabled by default
 
 ### Profile & Skills
 - `GET /api/users/me` - Retrieve current user profile
@@ -266,11 +258,6 @@ npm run build
 
 ---
 
-## 10. Live Supabase Deployment & Institutional Configuration
+## 10. Deployment Verification
 
-The project is now connected directly to your live Supabase project (`thjntplchmvyzjykgoru`):
-- **Database Schema:** `database/schema.sql` applied to live PostgreSQL 17 (all 11 tables, constraints, indexes, triggers, and RLS policies active).
-- **Storage:** Secure `resumes` bucket configured with restricted mime-type policies (PDF, DOCX).
-- **Seeded Data:** 100 verified opportunities initialized in `public.jobs`.
-- **Default Institution:** Pre-configured for **K S Rangasamy College of Technology (Autonomous)** (Campus: *KSR Kalvi Nagar, Tiruchengode*). All newly registered student accounts and dashboard profiles default to this institution automatically.
-- **Configured Environments:** Both [backend/.env](file:///c:/Users/suren/OneDrive/Desktop/Job/ai-job-recommendation/backend/.env) and [frontend/.env](file:///c:/Users/suren/OneDrive/Desktop/Job/ai-job-recommendation/frontend/.env) are updated with your live URL and keys.
+Deployment credentials, external database contents, storage contents, and live integrations were not inspected or exercised during this audit. Configure production secrets in the hosting provider, review and apply database migrations deliberately, and confirm authorized job sources before enabling collection. The repository alone does not prove that a live Supabase schema or seed dataset is present.

@@ -23,7 +23,7 @@ Higher education engineering and management students often encounter severe fric
 
 The platform merges:
 * **Natural Language Processing & Embeddings:** Semantic matching using `spaCy`, `Sentence Transformers (all-MiniLM-L6-v2)`, and `Scikit-Learn TF-IDF`.
-* **Ethical, Multi-Source Web Scraping:** Live data collection across verified portals (LinkedIn Guest Search, Internshala, Instahyre, Arbeitnow, Naukri XML Sitemaps) with strict anti-bot compliance.
+* **Ethical, Multi-Source Web Scraping:** Live data collection across verified portals (Internshala, Instahyre, Arbeitnow, Naukri XML Sitemaps) with strict anti-bot compliance. LinkedIn is excluded by policy.
 * **Resume Parsing Engine:** Instant PDF/DOCX skill extraction, degree verification, and experience calculation.
 * **Application Lifecycle Tracker:** Kanban-style management from `Saved` to `Offer`.
 * **Campus Administrative Console:** Full visibility into recruitment runs, system health, and student user management.
@@ -127,7 +127,7 @@ The platform provides dedicated classification, filtering, and scoring for all 1
 * **Concurrent Execution:** Orchestrated by `ThreadPoolExecutor(max_workers=5)` to harvest live jobs simultaneously in under 15 seconds.
 * **Source Integrations:**
   1. **Internshala:** Direct HTML DOM scraping across CSE, Civil, Mechanical, and Electrical categories with real salary CTC and experience requirements.
-  2. **LinkedIn:** Public guest search query endpoint (`https://www.linkedin.com/jobs/search`) without requiring login or evading bot credentials. Exits cleanly on HTTP 429 rate limits.
+  2. **LinkedIn:** Excluded by policy. LinkedIn URLs and source labels are rejected, and the scraper is never scheduled.
   3. **Instahyre:** Ingestion via official public discovery JSON API (`/api/v1/job_search`) for startup and product company listings.
   4. **Arbeitnow:** Verified REST API (`/api/job-board-api`) for global remote engineering roles.
   5. **Naukri:** Decompresses official XML Sitemaps (`sitemap.xml.gz` declared in `robots.txt`). Parses structured parameters (title, company, city, experience, posting date) directly from URL slugs without bypassing reCAPTCHA gates.
